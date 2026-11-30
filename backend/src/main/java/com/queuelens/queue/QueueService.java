@@ -1,5 +1,6 @@
 package com.queuelens.queue;
 
+import com.queuelens.broker.BrokerTopology;
 import com.queuelens.common.PageResponse;
 import com.queuelens.consumer.ConsumerInstanceRepository;
 import com.queuelens.consumer.ConsumerState;
@@ -44,17 +45,20 @@ public class QueueService {
     private final AuditEventRepository auditEventRepository;
     private final DeadLetterRecordRepository deadLetterRecordRepository;
     private final ConsumerInstanceRepository consumerInstanceRepository;
+    private final BrokerTopology brokerTopology;
 
     public QueueService(QueueConfigurationRepository queueRepository,
                         MessageRecordRepository messageRecordRepository,
                         AuditEventRepository auditEventRepository,
                         DeadLetterRecordRepository deadLetterRecordRepository,
-                        ConsumerInstanceRepository consumerInstanceRepository) {
+                        ConsumerInstanceRepository consumerInstanceRepository,
+                        BrokerTopology brokerTopology) {
         this.queueRepository = queueRepository;
         this.messageRecordRepository = messageRecordRepository;
         this.auditEventRepository = auditEventRepository;
         this.deadLetterRecordRepository = deadLetterRecordRepository;
         this.consumerInstanceRepository = consumerInstanceRepository;
+        this.brokerTopology = brokerTopology;
     }
 
     @Transactional
@@ -80,6 +84,10 @@ public class QueueService {
         }
         QueueConfiguration saved = persist(
                 queue, AuditEvent.AuditAction.QUEUE_CREATED, actor, "Queue created");
+        // Same transaction as the insert: if the broker is unreachable the
+        // whole create rolls back with 503 instead of leaving a queue that
+        // would silently swallow publishes (no work queue to route to).
+        brokerTopology.declare(saved.getName());
         return QueueResponse.from(saved);
     }
 
@@ -218,11 +226,15 @@ public class QueueService {
      * the foreign key cannot turn into a 500.
      */
     @Transactional
-    public void delete(UUID id, String actor) {        QueueConfiguration queue = findOrThrow(id);
+    public void delete(UUID id, String actor) {
+        QueueConfiguration queue = findOrThrow(id);
         if (messageRecordRepository.countByQueueId(id) > 0) {
             throw new ConflictException(
                     "Queue still contains messages; pause it and wait for the backlog to drain first");
         }
+        // Broker first: a 503 here keeps the row (and its audit) intact so the
+        // removal can be retried instead of orphaning broker queues.
+        brokerTopology.remove(queue.getName());
         auditEventRepository.save(new AuditEvent(
                 AuditEvent.AuditAction.QUEUE_DELETED, actor, TARGET_QUEUE, id,
                 "Queue '" + queue.getName() + "' physically deleted", Instant.now()));
@@ -238,6 +250,11 @@ public class QueueService {
         }
         queue.setStatus(target);
         QueueConfiguration saved = persist(queue, action, actor, "Status -> " + target);
+        if (target == QueueStatus.ACTIVE) {
+            // Idempotent: re-declaring on resume/restore heals topology that
+            // disappeared while the queue was not accepting traffic.
+            brokerTopology.declare(saved.getName());
+        }
         return QueueResponse.from(saved);
     }
 

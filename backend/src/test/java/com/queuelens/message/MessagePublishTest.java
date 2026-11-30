@@ -71,7 +71,7 @@ class MessagePublishTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.queueId").value(queueId.toString()))
                 .andExpect(jsonPath("$.idempotencyKey").value("order-1"))
-                .andExpect(jsonPath("$.state").value("PUBLISHED"))
+                .andExpect(jsonPath("$.state").value("QUEUED"))
                 .andExpect(jsonPath("$.attemptCount").value(0))
                 .andExpect(jsonPath("$.brokerMessageId").isNotEmpty())
                 .andExpect(jsonPath("$.publishedAt").isNotEmpty());

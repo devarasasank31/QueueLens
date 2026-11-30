@@ -1,5 +1,6 @@
 package com.queuelens.queue;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,8 @@ public interface QueueConfigurationRepository
     boolean existsByNameAndIdNot(String name, UUID id);
 
     List<QueueConfiguration> findAllByOrderByCreatedAtDesc();
+
+    List<QueueConfiguration> findByStatusIn(Collection<QueueStatus> statuses);
 
     @Query("select q from QueueConfiguration q left join fetch q.retryPolicy where q.id = :id")
     Optional<QueueConfiguration> findByIdWithRetryPolicy(@Param("id") UUID id);

@@ -10,8 +10,8 @@ history, never invented.
 | 1. Repository foundation | 3 | 3 | Completed |
 | 2. Backend foundation | 3 | 3 | Completed |
 | 3. Queue management | 3 | 4 | Completed |
-| 4. Message publishing | 3 | 0 | Pending |
-| 5. Consumer processing | 4 | 0 | Pending |
+| 4. Message publishing | 3 | 3 | Completed |
+| 5. Consumer processing | 4 | 1 | In progress |
 | 6. Retry and dead-letter | 3 | 0 | Pending |
 | 7. Real-time metrics | 3 | 0 | Pending |
 | 8. Simulation and analytics | 3 | 0 | Pending |
@@ -19,7 +19,7 @@ history, never invented.
 | 10. Frontend visualization | 3 | 0 | Pending |
 | 11. Integration and quality | 3 | 0 | Pending |
 | 12. Release and documentation | 1 | 0 | Pending |
-| **Total** | **36** | **10** | |
+| **Total** | **36** | **11** | |
 
 ## Phase records
 
@@ -87,11 +87,32 @@ history, never invented.
 - **Remote push verified:** yes — `git ls-remote origin` shows `main` at `f872184`.
 - **Remaining work:** message publishing APIs (Phase 4).
 
+### Phase 4 — Message publishing (completed)
+
+- **Planned commits:** 3
+- **Actual commits:** 3
+- **Commits:**
+  | Hash | Subject |
+  |---|---|
+  | `f2d9169` | feat: add message publishing API with idempotency and capacity guards |
+  | `7d0bef8` | feat: add message browsing with filters and stable pagination |
+  | `68ee1b0` | feat: add backlog purge endpoint |
+- **Features:** single and batch publish with per-queue idempotency keys (replays
+  return the original message, 201 vs 200), a capacity guard counting only pending
+  messages, a queue-state guard (409 unless `ACTIVE`), a latch-synchronized
+  two-thread duplicate-key race with exactly one stored row and one audit entry;
+  message browsing with state filter, case-insensitive search across broker id,
+  key, and payload, and stable ordering (`publishedAt` desc, `id` asc) across
+  pages; backlog purge removing every `PURGEABLE` row in one statement with audit
+  and stats cross-checks. All mutations record the `X-Actor` operator.
+- **Tests executed:** `mvn test` — 63/63 passing (MessagePublishTest 9,
+  MessageBrowseTest 6, MessagePurgeTest 4, plus Phase 3 suites).
+- **Results:** all passing.
+- **Remote push verified:** yes — `git ls-remote origin` shows `main` at `68ee1b0`.
+- **Remaining work:** consumer processing (Phase 5).
+
 _Status-file convention: updates are recorded here after each phase and committed with
 the next unit of work; the final record lands in the Phase 12 documentation commit._
-
-_Completed phase details (features, tests, hashes, push verification) will be appended
-here as phases complete._
 
 ## Environment notes
 

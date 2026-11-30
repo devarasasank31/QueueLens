@@ -68,7 +68,7 @@ class MessageBrowseTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.content[0].idempotencyKey").value("beta-2"))
                 .andExpect(jsonPath("$.content[0].state").value("ACKNOWLEDGED"));
 
-        mockMvc.perform(get("/api/queues/{id}/messages", queueId).param("state", "PUBLISHED"))
+        mockMvc.perform(get("/api/queues/{id}/messages", queueId).param("state", "QUEUED"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2));
 
@@ -144,7 +144,7 @@ class MessageBrowseTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.queueId").value(queueId.toString()))
                 .andExpect(jsonPath("$.idempotencyKey").value("detail-key"))
                 .andExpect(jsonPath("$.payload").value("{\"hello\":\"world\"}"))
-                .andExpect(jsonPath("$.state").value("PUBLISHED"))
+                .andExpect(jsonPath("$.state").value("QUEUED"))
                 .andExpect(jsonPath("$.attemptCount").value(0))
                 .andExpect(jsonPath("$.publishedAt").isNotEmpty());
     }

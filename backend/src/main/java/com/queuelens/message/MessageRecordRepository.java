@@ -52,6 +52,20 @@ public interface MessageRecordRepository
     int deleteByQueueIdAndStateIn(@Param("queueId") UUID queueId,
                                   @Param("states") Collection<MessageState> states);
 
+    /**
+     * Conditional PUBLISHED -> QUEUED transition used after the broker
+     * confirms a publish. Returns 1 when this call performed the transition
+     * and 0 when the record was already moved (e.g. by a concurrent replay),
+     * so the update can never clobber a later state.
+     */
+    @Modifying
+    @Query("""
+            update MessageRecord m
+            set m.state = com.queuelens.message.MessageState.QUEUED, m.queuedAt = :now
+            where m.id = :id and m.state = com.queuelens.message.MessageState.PUBLISHED
+            """)
+    int markQueuedIfPublished(@Param("id") UUID id, @Param("now") Instant now);
+
     @Query("""
             select min(m.publishedAt) from MessageRecord m
             where m.queue.id = :queueId and m.state in :states

@@ -1,5 +1,7 @@
 package com.queuelens.message;
 
+import com.queuelens.broker.BrokerPublisher;
+import com.queuelens.broker.BrokerTopology;
 import com.queuelens.common.PageResponse;
 import com.queuelens.exception.ConflictException;
 import com.queuelens.exception.InvalidRequestException;
@@ -29,14 +31,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Publishing pipeline: validates queue state and capacity, enforces
- * per-queue idempotency, stores {@link MessageRecord}s, and writes audit
- * entries.
+ * per-queue idempotency, stores {@link MessageRecord}s, hands confirmed
+ * sends to RabbitMQ, and writes audit entries.
  *
  * <p>Writes run inside an explicit {@link TransactionTemplate} so a lost
  * idempotency race (two operators publishing the same key concurrently) can
  * be recovered from: the losing insert fails with a unique-constraint
  * violation, the transaction rolls back, and the winner's message is returned
  * as a replay — without leaving the outer call in a broken state.</p>
+ *
+ * <p>The store and the broker send are deliberately split: the row is
+ * committed as {@code PUBLISHED} first, then the broker is asked to confirm
+ * the send, and only a confirm moves the row to {@code QUEUED}. A broker
+ * outage therefore leaves a replayable {@code PUBLISHED} row instead of a
+ * lost message — retrying with the same idempotency key re-sends it.</p>
  */
 @Service
 public class MessageService {
@@ -47,33 +55,46 @@ public class MessageService {
     private final MessageRecordRepository messageRecordRepository;
     private final AuditEventRepository auditEventRepository;
     private final TransactionTemplate transactionTemplate;
+    private final BrokerPublisher brokerPublisher;
+    private final BrokerTopology brokerTopology;
 
     public MessageService(QueueConfigurationRepository queueRepository,
                           MessageRecordRepository messageRecordRepository,
                           AuditEventRepository auditEventRepository,
-                          TransactionTemplate transactionTemplate) {
+                          TransactionTemplate transactionTemplate,
+                          BrokerPublisher brokerPublisher,
+                          BrokerTopology brokerTopology) {
         this.queueRepository = queueRepository;
         this.messageRecordRepository = messageRecordRepository;
         this.auditEventRepository = auditEventRepository;
         this.transactionTemplate = transactionTemplate;
+        this.brokerPublisher = brokerPublisher;
+        this.brokerTopology = brokerTopology;
     }
 
     /**
      * Publishes one message. Returns HTTP 201 semantics ({@code created=true})
      * for a new message and HTTP 200 ({@code created=false}) when the
      * idempotency key already exists.
+     *
+     * <p>The row is committed first (state {@code PUBLISHED}), then the broker
+     * confirms the send, and only a confirm moves the row to {@code QUEUED}.
+     * A replay whose row is still {@code PUBLISHED} re-sends it, so a lost
+     * confirm or an outage during the original call is recoverable by simply
+     * retrying the same key.</p>
      */
     public MessagePublishResult publish(UUID queueId, @Valid MessagePublishRequest request,
                                         String actor) {
-        try {
-            return transactionTemplate.execute(status -> {
-                QueueConfiguration queue = requireActiveQueue(queueId);
+        QueueConfiguration queue = requireActiveQueue(queueId);
 
+        Stored stored;
+        try {
+            stored = transactionTemplate.execute(status -> {
                 MessageRecord existing = messageRecordRepository
                         .findByQueueIdAndIdempotencyKey(queueId, request.idempotencyKey())
                         .orElse(null);
                 if (existing != null) {
-                    return new MessagePublishResult(MessageResponse.from(existing), false);
+                    return new Stored(existing, false);
                 }
 
                 ensureCapacity(queue, 1);
@@ -84,62 +105,96 @@ public class MessageService {
                 auditEventRepository.save(new AuditEvent(
                         AuditEvent.AuditAction.MESSAGE_PUBLISHED, actor, TARGET_QUEUE, queueId,
                         "Published message " + created.getId(), Instant.now()));
-                return new MessagePublishResult(MessageResponse.from(created), true);
+                return new Stored(created, true);
             });
         } catch (DataIntegrityViolationException raceLost) {
-            // Another transaction committed the same idempotency key first.
+            // Another transaction committed the same idempotency key first; that
+            // caller owns the broker send, so just report its message as a replay.
             MessageRecord winner = messageRecordRepository
                     .findByQueueIdAndIdempotencyKey(queueId, request.idempotencyKey())
                     .orElseThrow(() -> raceLost);
             return new MessagePublishResult(MessageResponse.from(winner), false);
         }
+
+        confirmAndMarkQueued(queue, stored.record());
+        // Re-read so the response reflects the state a client would see now.
+        MessageRecord reloaded = messageRecordRepository.findById(stored.record().getId())
+                .orElse(stored.record());
+        return new MessagePublishResult(MessageResponse.from(reloaded), stored.created());
     }
 
     /**
      * Publishes a batch atomically: capacity is validated up front against
      * the number of genuinely new keys, and either all new messages are
      * stored or none are. Keys duplicated inside one batch are published
-     * once.
+     * once. After the commit, every row still waiting for a confirm (new or
+     * stuck from an earlier attempt) is handed to the broker.
      */
     public MessageBatchPublishResponse publishBatch(UUID queueId,
                                                     @Valid MessageBatchPublishRequest request,
                                                     String actor) {
-        return transactionTemplate.execute(status -> {
-            QueueConfiguration queue = requireActiveQueue(queueId);
+        QueueConfiguration queue = requireActiveQueue(queueId);
 
+        BatchStored stored = transactionTemplate.execute(status -> {
             Map<String, MessagePublishRequest> unique = new LinkedHashMap<>();
             for (MessagePublishRequest item : request.messages()) {
                 unique.putIfAbsent(item.idempotencyKey(), item);
             }
 
-            Map<String, UUID> alreadyStored = messageRecordRepository
+            Map<String, MessageRecord> existingByKey = messageRecordRepository
                     .findByQueueIdAndIdempotencyKeyIn(queueId, unique.keySet()).stream()
                     .collect(Collectors.toMap(MessageRecord::getIdempotencyKey,
-                            MessageRecord::getId, (a, b) -> a));
+                            r -> r, (a, b) -> a));
 
-            int newCount = unique.size() - alreadyStored.size();
+            int newCount = unique.size() - existingByKey.size();
             ensureCapacity(queue, newCount);
 
             List<UUID> ids = new ArrayList<>(unique.size());
+            List<MessageRecord> toSend = new ArrayList<>();
             int created = 0;
             for (Map.Entry<String, MessagePublishRequest> entry : unique.entrySet()) {
-                UUID stored = alreadyStored.get(entry.getKey());
-                if (stored == null) {
+                MessageRecord existing = existingByKey.get(entry.getKey());
+                if (existing != null) {
+                    ids.add(existing.getId());
+                    if (existing.getState() == MessageState.PUBLISHED) {
+                        // Retry of a batch whose earlier send never got confirmed.
+                        toSend.add(existing);
+                    }
+                } else {
                     MessageRecord record = messageRecordRepository.saveAndFlush(new MessageRecord(
                             queue, UUID.randomUUID().toString(), entry.getKey(),
                             entry.getValue().payload(), Instant.now()));
-                    stored = record.getId();
+                    ids.add(record.getId());
+                    toSend.add(record);
                     created++;
                 }
-                ids.add(stored);
             }
 
             auditEventRepository.save(new AuditEvent(
                     AuditEvent.AuditAction.MESSAGES_BATCH_PUBLISHED, actor, TARGET_QUEUE, queueId,
-                    "Batch published: created=" + created + " existing=" + alreadyStored.size(),
+                    "Batch published: created=" + created + " existing=" + existingByKey.size(),
                     Instant.now()));
-            return new MessageBatchPublishResponse(created, alreadyStored.size(), ids);
+            return new BatchStored(List.copyOf(toSend), created, existingByKey.size(),
+                    List.copyOf(ids));
         });
+
+        for (MessageRecord record : stored.toSend()) {
+            confirmAndMarkQueued(queue, record);
+        }
+        return new MessageBatchPublishResponse(stored.created(), stored.existing(), stored.ids());
+    }
+
+    /**
+     * Hands {@code record} to the broker and, only after the confirm, moves it
+     * to {@code QUEUED}. A record already past {@code PUBLISHED} is left alone
+     * so replays never duplicate a delivery that is already on its way.
+     */
+    private void confirmAndMarkQueued(QueueConfiguration queue, MessageRecord record) {
+        if (record.getState() == MessageState.PUBLISHED) {
+            brokerPublisher.publishConfirmed(queue, record);
+            transactionTemplate.executeWithoutResult(status ->
+                    messageRecordRepository.markQueuedIfPublished(record.getId(), Instant.now()));
+        }
     }
 
     /**
@@ -176,15 +231,17 @@ public class MessageService {
     }
 
     /**
-     * Purges the queue's backlog in one statement: removes every pending
-     * message that is not currently in flight ({@link MessageState#PURGEABLE}),
-     * leaving acknowledged, dead-lettered, expired, and processing rows alone.
-     * Returns the number of removed rows; a no-op purge is legal and is not
-     * audited.
+     * Purges the queue's backlog: first the broker's work queue (so a broker
+     * outage aborts with 503 before any row is touched), then every pending
+     * message that is not currently in flight ({@link MessageState#PURGEABLE})
+     * in one statement — leaving acknowledged, dead-lettered, expired, and
+     * processing rows alone. Returns the number of removed rows; a no-op
+     * purge is legal and is not audited.
      */
     @Transactional
     public MessagePurgeResponse purgeMessages(UUID queueId, String actor) {
-        requireQueue(queueId);
+        QueueConfiguration queue = requireQueue(queueId);
+        brokerTopology.purge(queue.getName());
         int purged = messageRecordRepository.deleteByQueueIdAndStateIn(
                 queueId, MessageState.PURGEABLE);
         if (purged > 0) {
@@ -245,5 +302,14 @@ public class MessageService {
             throw new ConflictException("Queue '" + queue.getName() + "' is at capacity ("
                     + maxCapacity + "); " + pending + " pending message(s)");
         }
+    }
+
+    /** Outcome of the insert transaction: the stored row and whether it was new. */
+    private record Stored(MessageRecord record, boolean created) {
+    }
+
+    /** Rows to hand to the broker plus the counts reported to the client. */
+    private record BatchStored(List<MessageRecord> toSend, int created, int existing,
+                               List<UUID> ids) {
     }
 }
