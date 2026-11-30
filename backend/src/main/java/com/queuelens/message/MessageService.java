@@ -175,10 +175,29 @@ public class MessageService {
                 messageRecordRepository.findAll(spec, sorted).map(MessageResponse::from));
     }
 
+    /**
+     * Purges the queue's backlog in one statement: removes every pending
+     * message that is not currently in flight ({@link MessageState#PURGEABLE}),
+     * leaving acknowledged, dead-lettered, expired, and processing rows alone.
+     * Returns the number of removed rows; a no-op purge is legal and is not
+     * audited.
+     */
+    @Transactional
+    public MessagePurgeResponse purgeMessages(UUID queueId, String actor) {
+        requireQueue(queueId);
+        int purged = messageRecordRepository.deleteByQueueIdAndStateIn(
+                queueId, MessageState.PURGEABLE);
+        if (purged > 0) {
+            auditEventRepository.save(new AuditEvent(
+                    AuditEvent.AuditAction.MESSAGE_PURGED, actor, TARGET_QUEUE, queueId,
+                    "Purged " + purged + " message(s)", Instant.now()));
+        }
+        return new MessagePurgeResponse(purged);
+    }
+
     /** Fetches one message, guaranteed to belong to the given queue. */
     @Transactional(readOnly = true)
-    public MessageResponse getMessage(UUID queueId, UUID messageId) {
-        requireQueue(queueId);
+    public MessageResponse getMessage(UUID queueId, UUID messageId) {        requireQueue(queueId);
         MessageRecord message = messageRecordRepository.findById(messageId)
                 .filter(m -> m.getQueue().getId().equals(queueId))
                 .orElseThrow(() -> new NotFoundException(

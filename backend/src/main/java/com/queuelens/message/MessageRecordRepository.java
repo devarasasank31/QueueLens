@@ -10,6 +10,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -41,6 +42,15 @@ public interface MessageRecordRepository
     /** One row per state present for the queue: {@code [state, count]}. */
     @Query("select m.state, count(m) from MessageRecord m where m.queue.id = :queueId group by m.state")
     List<Object[]> countGroupedByState(@Param("queueId") UUID queueId);
+
+    /** Bulk purge; returns the number of rows removed. */
+    @Modifying
+    @Query("""
+            delete from MessageRecord m
+            where m.queue.id = :queueId and m.state in :states
+            """)
+    int deleteByQueueIdAndStateIn(@Param("queueId") UUID queueId,
+                                  @Param("states") Collection<MessageState> states);
 
     @Query("""
             select min(m.publishedAt) from MessageRecord m

@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -66,5 +67,16 @@ public class MessageController {
     @GetMapping("/{messageId}")
     public MessageResponse get(@PathVariable UUID queueId, @PathVariable UUID messageId) {
         return messageService.getMessage(queueId, messageId);
+    }
+
+    /**
+     * Purges the backlog (pending, non in-flight messages). Finished and
+     * in-flight rows are kept; returns how many rows were removed.
+     */
+    @DeleteMapping
+    public MessagePurgeResponse purge(
+            @PathVariable UUID queueId,
+            @RequestHeader(name = "X-Actor", defaultValue = "system") String actor) {
+        return messageService.purgeMessages(queueId, actor);
     }
 }

@@ -28,4 +28,11 @@ public enum MessageState {
     /** States that still require work; everything else is finished. */
     public static final java.util.Set<MessageState> PENDING = java.util.Set.of(
             PUBLISHED, QUEUED, PROCESSING, FAILED, RETRY_PENDING, REQUEUED);
+
+    /**
+     * States a purge may remove: pending but not currently in flight, so a
+     * consumer can never be holding a row that disappears underneath it.
+     */
+    public static final java.util.Set<MessageState> PURGEABLE = java.util.Set.of(
+            PUBLISHED, QUEUED, FAILED, RETRY_PENDING, REQUEUED);
 }
