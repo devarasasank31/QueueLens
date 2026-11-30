@@ -7,9 +7,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
@@ -17,14 +17,18 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Testcontainers so migrations, Hibernate validation, and AMQP topology are
  * exercised against the same engines used in production-like environments.
  *
- * <p>Containers are shared across the JVM (static) to keep suite runtime sane.</p>
+ * <p>Containers are started exactly once per JVM in a static initializer
+ * instead of via {@code @Container}: the JUnit extension stops static
+ * containers after <i>every</i> test class and restarts them on a new random
+ * port, while Spring caches application contexts (and their JDBC URLs) across
+ * classes — leaving later classes pointed at a dead port. A JVM-exit Ryuk
+ * reaper still cleans the containers up.</p>
  */
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class AbstractIntegrationTest {
 
-    @Container
     @SuppressWarnings("resource")
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
             .withDatabaseName("queuelens")
@@ -32,10 +36,16 @@ public abstract class AbstractIntegrationTest {
             .withPassword("queuelens")
             .withStartupTimeout(Duration.ofSeconds(60));
 
-    @Container
     @SuppressWarnings("resource")
     static final RabbitMQContainer RABBITMQ = new RabbitMQContainer("rabbitmq:4.4-management-alpine")
             .withStartupTimeout(Duration.ofSeconds(90));
+
+    static {
+        if (DockerClientFactory.instance().isDockerAvailable()) {
+            POSTGRES.start();
+            RABBITMQ.start();
+        }
+    }
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {
