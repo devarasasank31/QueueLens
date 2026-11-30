@@ -1,14 +1,22 @@
 package com.queuelens.queue;
 
 import com.queuelens.common.PageResponse;
+import com.queuelens.consumer.ConsumerInstanceRepository;
+import com.queuelens.consumer.ConsumerState;
+import com.queuelens.deadletter.DeadLetterRecordRepository;
+import com.queuelens.deadletter.DeadLetterState;
 import com.queuelens.exception.ConflictException;
 import com.queuelens.exception.InvalidRequestException;
 import com.queuelens.exception.NotFoundException;
 import com.queuelens.history.AuditEvent;
 import com.queuelens.history.AuditEventRepository;
 import com.queuelens.message.MessageRecordRepository;
+import com.queuelens.message.MessageState;
 import jakarta.validation.Valid;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -31,16 +39,27 @@ public class QueueService {
 
     private static final String TARGET_QUEUE = "QUEUE";
 
+    /** Message states that still require work; everything else is finished. */
+    private static final Set<MessageState> PENDING_STATES = Set.of(
+            MessageState.PUBLISHED, MessageState.QUEUED, MessageState.PROCESSING,
+            MessageState.FAILED, MessageState.RETRY_PENDING, MessageState.REQUEUED);
+
     private final QueueConfigurationRepository queueRepository;
     private final MessageRecordRepository messageRecordRepository;
     private final AuditEventRepository auditEventRepository;
+    private final DeadLetterRecordRepository deadLetterRecordRepository;
+    private final ConsumerInstanceRepository consumerInstanceRepository;
 
     public QueueService(QueueConfigurationRepository queueRepository,
                         MessageRecordRepository messageRecordRepository,
-                        AuditEventRepository auditEventRepository) {
+                        AuditEventRepository auditEventRepository,
+                        DeadLetterRecordRepository deadLetterRecordRepository,
+                        ConsumerInstanceRepository consumerInstanceRepository) {
         this.queueRepository = queueRepository;
         this.messageRecordRepository = messageRecordRepository;
         this.auditEventRepository = auditEventRepository;
+        this.deadLetterRecordRepository = deadLetterRecordRepository;
+        this.consumerInstanceRepository = consumerInstanceRepository;
     }
 
     @Transactional
@@ -161,12 +180,50 @@ public class QueueService {
     }
 
     /**
+     * Live statistics for one queue. All numbers are computed from the current
+     * tables on every call — no cached or simulated values.
+     */
+    @Transactional(readOnly = true)
+    public QueueStatsResponse getStats(UUID id) {
+        QueueConfiguration queue = findOrThrow(id);
+
+        Map<MessageState, Long> byState = new EnumMap<>(MessageState.class);
+        for (MessageState state : MessageState.values()) {
+            byState.put(state, 0L);
+        }
+        for (Object[] row : messageRecordRepository.countGroupedByState(id)) {
+            byState.put((MessageState) row[0], (Long) row[1]);
+        }
+
+        long total = byState.values().stream().mapToLong(Long::longValue).sum();
+        long backlog = PENDING_STATES.stream().mapToLong(state -> byState.get(state)).sum();
+        long ackedLastMinute = messageRecordRepository.countByQueueIdAndAcknowledgedAtAfter(
+                id, Instant.now().minus(60, ChronoUnit.SECONDS));
+        Instant oldestPending = messageRecordRepository.findOldestPublishedAtInStates(id, PENDING_STATES);
+        Long oldestPendingAgeMs = oldestPending == null
+                ? null
+                : Math.max(0, Instant.now().toEpochMilli() - oldestPending.toEpochMilli());
+
+        return new QueueStatsResponse(
+                id,
+                queue.getName(),
+                queue.getStatus(),
+                total,
+                byState,
+                backlog,
+                deadLetterRecordRepository.countByQueueIdAndState(id, DeadLetterState.PARKED),
+                consumerInstanceRepository.countByQueueId(id),
+                consumerInstanceRepository.countByQueueIdAndState(id, ConsumerState.RUNNING),
+                ackedLastMinute,
+                oldestPendingAgeMs);
+    }
+
+    /**
      * Physically removes a queue. Refused while messages still reference it so
      * the foreign key cannot turn into a 500.
      */
     @Transactional
-    public void delete(UUID id, String actor) {
-        QueueConfiguration queue = findOrThrow(id);
+    public void delete(UUID id, String actor) {        QueueConfiguration queue = findOrThrow(id);
         if (messageRecordRepository.countByQueueId(id) > 0) {
             throw new ConflictException(
                     "Queue still contains messages; pause it and wait for the backlog to drain first");

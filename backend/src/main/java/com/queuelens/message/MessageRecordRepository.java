@@ -32,6 +32,19 @@ public interface MessageRecordRepository extends JpaRepository<MessageRecord, UU
 
     long countByQueueIdAndStateIn(UUID queueId, Collection<MessageState> states);
 
+    long countByQueueIdAndAcknowledgedAtAfter(UUID queueId, Instant since);
+
+    /** One row per state present for the queue: {@code [state, count]}. */
+    @Query("select m.state, count(m) from MessageRecord m where m.queue.id = :queueId group by m.state")
+    List<Object[]> countGroupedByState(@Param("queueId") UUID queueId);
+
+    @Query("""
+            select min(m.publishedAt) from MessageRecord m
+            where m.queue.id = :queueId and m.state in :states
+            """)
+    Instant findOldestPublishedAtInStates(@Param("queueId") UUID queueId,
+                                          @Param("states") Collection<MessageState> states);
+
     long countByPublishedAtAfter(Instant since);
 
     long countByAcknowledgedAtAfter(Instant since);

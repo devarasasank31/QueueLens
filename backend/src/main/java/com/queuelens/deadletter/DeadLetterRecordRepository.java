@@ -16,6 +16,8 @@ public interface DeadLetterRecordRepository extends JpaRepository<DeadLetterReco
 
     long countByQueueId(UUID queueId);
 
+    long countByQueueIdAndState(UUID queueId, DeadLetterState state);
+
     long countByState(DeadLetterState state);
 
     List<DeadLetterRecord> findTop50ByOrderByFailedAtDesc();

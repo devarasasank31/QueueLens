@@ -50,6 +50,12 @@ public class QueueController {
         return queueService.get(id);
     }
 
+    /** Live statistics for the dashboard: depth, states, consumers, DLQ. */
+    @GetMapping("/{id}/stats")
+    public QueueStatsResponse stats(@PathVariable UUID id) {
+        return queueService.getStats(id);
+    }
+
     @GetMapping
     public PageResponse<QueueResponse> list(
             @RequestParam(required = false) String search,

@@ -16,6 +16,8 @@ public interface ConsumerInstanceRepository extends JpaRepository<ConsumerInstan
 
     long countByState(ConsumerState state);
 
+    long countByQueueId(UUID queueId);
+
     long countByQueueIdAndState(UUID queueId, ConsumerState state);
 
     @Query("select c from ConsumerInstance c where c.state = :state and c.queue.id = :queueId")
