@@ -1,0 +1,11 @@
+# Production profile — fails fast when secrets are not supplied by the environment.
+logging:
+  level:
+    com.queuelens: INFO
+    org.springframework.amqp: WARN
+
+queuelens:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  seed:
+    enabled: false

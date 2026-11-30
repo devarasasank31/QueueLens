@@ -23,6 +23,25 @@ history, never invented.
 
 ## Phase records
 
+### Phase 1 — Repository foundation (completed)
+
+- **Planned commits:** 3
+- **Actual commits:** 3
+- **Commits:**
+  | Hash | Subject |
+  |---|---|
+  | `fb3b5d0` | chore: initialize QueueLens project structure |
+  | `57410e8` | build: set up Maven backend and React/Vite/TypeScript frontend |
+  | `bac7f85` | build: add Docker Compose stack, environment templates, and CI workflow |
+- **Tests executed:** backend `mvn -q test` (no test sources yet, build green);
+  frontend `vitest run` (1 test), `tsc -b && vite build`; `docker compose config` validation.
+- **Results:** all passing.
+- **Remote push verified:** yes — `git ls-remote origin` shows `main` at `bac7f85`.
+- **Remaining work:** backend foundation (Phase 2).
+
+_Status-file convention: updates are recorded here after each phase and committed with
+the next unit of work; the final record lands in the Phase 12 documentation commit._
+
 _Completed phase details (features, tests, hashes, push verification) will be appended
 here as phases complete._
 

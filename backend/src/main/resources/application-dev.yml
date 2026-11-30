@@ -1,0 +1,7 @@
+# Local development profile — expects docker-compose services (postgres, rabbitmq)
+# running on localhost with default credentials from .env.example.
+logging:
+  level:
+    com.queuelens: DEBUG
+    org.springframework.amqp: WARN
+    org.hibernate.SQL: DEBUG

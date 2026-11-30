@@ -1,0 +1,95 @@
+spring:
+  application:
+    name: queuelens
+  profiles:
+    default: dev
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/queuelens}
+    username: ${SPRING_DATASOURCE_USERNAME:queuelens}
+    password: ${SPRING_DATASOURCE_PASSWORD:queuelens}
+    hikari:
+      maximum-pool-size: 10
+      pool-name: queuelens-hikari
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      hibernate.order_inserts: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:queuelens}
+    password: ${SPRING_RABBITMQ_PASSWORD:queuelens}
+    listener:
+      simple:
+        acknowledge-mode: manual
+        default-requeue-rejected: false
+        missing-queues-fatal: false
+
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    rabbit:
+      enabled: true
+  metrics:
+    tags:
+      application: queuelens
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+
+queuelens:
+  jwt:
+    # Development default; the prod profile refuses to start with this value.
+    secret: ${JWT_SECRET:dev-only-queuelens-jwt-secret-not-for-production-use-0123456789}
+    token-ttl-minutes: ${JWT_TTL_MINUTES:720}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  metrics:
+    snapshot-interval-ms: ${METRICS_SNAPSHOT_INTERVAL_MS:5000}
+    retention-hours: ${METRICS_RETENTION_HOURS:24}
+  simulation:
+    max-concurrent-runs: ${SIMULATION_MAX_CONCURRENT:3}
+  seed:
+    enabled: ${SEED_DEMO_DATA:false}
