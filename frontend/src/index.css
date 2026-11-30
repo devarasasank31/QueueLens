@@ -1,0 +1,25 @@
+@import 'tailwindcss';
+
+/* QueueLens design tokens.
+   A restrained dark developer-tool palette: near-black surfaces, slate borders,
+   a single indigo accent, and a small semantic status palette. */
+@theme {
+  --color-surface-950: #0a0b0f;
+  --color-surface-900: #0f1117;
+  --color-surface-800: #151823;
+  --color-surface-700: #1d2130;
+  --color-border-subtle: #262b3a;
+  --color-accent-500: #6366f1;
+  --color-accent-400: #818cf8;
+  --color-status-ok: #34d399;
+  --color-status-warn: #fbbf24;
+  --color-status-error: #f87171;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-surface-950 text-slate-200 antialiased;
+}
