@@ -93,3 +93,9 @@ queuelens:
     max-concurrent-runs: ${SIMULATION_MAX_CONCURRENT:3}
   seed:
     enabled: ${SEED_DEMO_DATA:false}
+  security:
+    bootstrap:
+      # Initial operator account created on first startup when no users exist.
+      # Password comes from the environment only; see .env.example.
+      username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
