@@ -1,12 +1,15 @@
 package com.queuelens.message;
 
+import com.queuelens.common.PageResponse;
 import com.queuelens.exception.ConflictException;
+import com.queuelens.exception.InvalidRequestException;
 import com.queuelens.exception.NotFoundException;
 import com.queuelens.history.AuditEvent;
 import com.queuelens.history.AuditEventRepository;
 import com.queuelens.queue.QueueConfiguration;
 import com.queuelens.queue.QueueConfigurationRepository;
 import com.queuelens.queue.QueueStatus;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -16,7 +19,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -134,14 +142,76 @@ public class MessageService {
         });
     }
 
+    /**
+     * Lists a queue's messages, newest first, with optional state filter and
+     * case-insensitive search across broker id, idempotency key, and payload.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<MessageResponse> listMessages(UUID queueId, String state, String search,
+                                                      Pageable pageable) {
+        requireQueue(queueId);
+        MessageState stateFilter = parseStateFilter(state);
+        String searchFilter = (search == null || search.isBlank()) ? null : search.trim();
+        Specification<MessageRecord> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("queue").get("id"), queueId));
+            if (stateFilter != null) {
+                predicates.add(cb.equal(root.get("state"), stateFilter));
+            }
+            if (searchFilter != null) {
+                String pattern = "%" + searchFilter.toLowerCase() + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("brokerMessageId")), pattern),
+                        cb.like(cb.lower(root.get("idempotencyKey")), pattern),
+                        cb.like(cb.lower(root.get("payload")), pattern)));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Pageable sorted = pageable.getSort().isSorted()
+                ? pageable
+                : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                        Sort.by(Sort.Order.desc("publishedAt"), Sort.Order.asc("id")));
+        return PageResponse.from(
+                messageRecordRepository.findAll(spec, sorted).map(MessageResponse::from));
+    }
+
+    /** Fetches one message, guaranteed to belong to the given queue. */
+    @Transactional(readOnly = true)
+    public MessageResponse getMessage(UUID queueId, UUID messageId) {
+        requireQueue(queueId);
+        MessageRecord message = messageRecordRepository.findById(messageId)
+                .filter(m -> m.getQueue().getId().equals(queueId))
+                .orElseThrow(() -> new NotFoundException(
+                        "Message " + messageId + " was not found in queue " + queueId));
+        return MessageResponse.from(message);
+    }
+
     private QueueConfiguration requireActiveQueue(UUID queueId) {
-        QueueConfiguration queue = queueRepository.findById(queueId)
-                .orElseThrow(() -> new NotFoundException("Queue " + queueId + " was not found"));
+        QueueConfiguration queue = requireQueue(queueId);
         if (queue.getStatus() != QueueStatus.ACTIVE) {
             throw new ConflictException(
                     "Cannot publish to queue '" + queue.getName() + "' in status " + queue.getStatus());
         }
         return queue;
+    }
+
+    private QueueConfiguration requireQueue(UUID queueId) {
+        return queueRepository.findById(queueId)
+                .orElseThrow(() -> new NotFoundException("Queue " + queueId + " was not found"));
+    }
+
+    private MessageState parseStateFilter(String state) {
+        if (state == null || state.isBlank()) {
+            return null;
+        }
+        try {
+            return MessageState.valueOf(state.toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidRequestException("Unknown state '" + state
+                    + "'; expected one of " + String.join(", ",
+                            java.util.Arrays.stream(MessageState.values())
+                                    .map(Enum::name).toList()));
+        }
     }
 
     /** Capacity counts pending messages only; finished messages do not fill the queue. */
