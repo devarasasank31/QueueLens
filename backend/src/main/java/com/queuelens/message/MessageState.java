@@ -1,0 +1,27 @@
+package com.queuelens.message;
+
+/**
+ * Message lifecycle states.
+ *
+ * <p>Happy path: {@link #PUBLISHED} → {@link #QUEUED} → {@link #PROCESSING} →
+ * {@link #ACKNOWLEDGED}.</p>
+ *
+ * <p>Failure path: {@link #PROCESSING} → {@link #FAILED} →
+ * {@link #RETRY_PENDING} → {@link #PROCESSING}; once retries are exhausted:
+ * {@link #FAILED} → {@link #DEAD_LETTERED}.</p>
+ *
+ * <p>{@link #REQUEUED} covers redelivery of an in-flight message whose consumer
+ * died before acknowledging (at-least-once semantics), {@link #EXPIRED} covers
+ * broker-side TTL expiry.</p>
+ */
+public enum MessageState {
+    PUBLISHED,
+    QUEUED,
+    PROCESSING,
+    ACKNOWLEDGED,
+    FAILED,
+    RETRY_PENDING,
+    DEAD_LETTERED,
+    REQUEUED,
+    EXPIRED
+}

@@ -1,0 +1,12 @@
+logging:
+  level:
+    com.queuelens: INFO
+    org.testcontainers: WARN
+    org.springframework.boot: WARN
+
+queuelens:
+  jwt:
+    secret: test-secret-for-automated-tests-only-0123456789abcdef
+  metrics:
+    snapshot-interval-ms: 60000
+    retention-hours: 1
