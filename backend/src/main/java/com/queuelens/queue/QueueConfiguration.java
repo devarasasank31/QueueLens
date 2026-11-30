@@ -13,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrimaryKeyJoinColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import com.queuelens.common.BaseEntity;
 
@@ -52,6 +53,14 @@ public class QueueConfiguration extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private QueueStatus status = QueueStatus.ACTIVE;
+
+    /**
+     * Optimistic-lock counter bumped on every write. Concurrent writers that
+     * loaded a stale copy fail instead of overwriting each other.
+     */
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @Column(name = "dead_letter_enabled", nullable = false)
     private boolean deadLetterEnabled = true;
@@ -134,6 +143,10 @@ public class QueueConfiguration extends BaseEntity {
 
     public void setStatus(QueueStatus status) {
         this.status = status;
+    }
+
+    public long getVersion() {
+        return version;
     }
 
     public boolean isActive() {

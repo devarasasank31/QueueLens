@@ -4,9 +4,14 @@ import com.queuelens.common.PageResponse;
 import com.queuelens.exception.ConflictException;
 import com.queuelens.exception.InvalidRequestException;
 import com.queuelens.exception.NotFoundException;
+import com.queuelens.history.AuditEvent;
+import com.queuelens.history.AuditEventRepository;
 import com.queuelens.message.MessageRecordRepository;
 import jakarta.validation.Valid;
+import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -14,22 +19,32 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Business logic for queue configuration CRUD operations.
+ * Business logic for queue configuration CRUD operations and lifecycle
+ * transitions.
+ *
+ * <p>All writes go through JPA optimistic locking ({@code QueueConfiguration.version}),
+ * so concurrent operators get a 409 instead of silently overwriting each
+ * other. Every mutation is recorded in the append-only audit trail.</p>
  */
 @Service
 public class QueueService {
 
+    private static final String TARGET_QUEUE = "QUEUE";
+
     private final QueueConfigurationRepository queueRepository;
     private final MessageRecordRepository messageRecordRepository;
+    private final AuditEventRepository auditEventRepository;
 
     public QueueService(QueueConfigurationRepository queueRepository,
-                        MessageRecordRepository messageRecordRepository) {
+                        MessageRecordRepository messageRecordRepository,
+                        AuditEventRepository auditEventRepository) {
         this.queueRepository = queueRepository;
         this.messageRecordRepository = messageRecordRepository;
+        this.auditEventRepository = auditEventRepository;
     }
 
     @Transactional
-    public QueueResponse create(@Valid QueueCreateRequest request) {
+    public QueueResponse create(@Valid QueueCreateRequest request, String actor) {
         if (queueRepository.existsByName(request.name())) {
             throw new ConflictException("A queue named '" + request.name() + "' already exists");
         }
@@ -49,7 +64,9 @@ public class QueueService {
         if (request.deadLetterEnabled() != null) {
             queue.setDeadLetterEnabled(request.deadLetterEnabled());
         }
-        return QueueResponse.from(queueRepository.save(queue));
+        QueueConfiguration saved = persist(
+                queue, AuditEvent.AuditAction.QUEUE_CREATED, actor, "Queue created");
+        return QueueResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
@@ -81,7 +98,7 @@ public class QueueService {
     }
 
     @Transactional
-    public QueueResponse update(UUID id, @Valid QueueUpdateRequest request) {
+    public QueueResponse update(UUID id, @Valid QueueUpdateRequest request, String actor) {
         QueueConfiguration queue = findOrThrow(id);
         if (request.description() != null) {
             queue.setDescription(request.description());
@@ -104,7 +121,43 @@ public class QueueService {
         if (request.deadLetterEnabled() != null) {
             queue.setDeadLetterEnabled(request.deadLetterEnabled());
         }
-        return QueueResponse.from(queueRepository.save(queue));
+        return QueueResponse.from(
+                persist(queue, AuditEvent.AuditAction.QUEUE_UPDATED, actor, "Queue configuration updated"));
+    }
+
+    /**
+     * Stops processing on a queue: ACTIVE -&gt; PAUSED. Publishes and consumers
+     * are expected to refuse a paused queue (enforced in the runtime phases).
+     */
+    @Transactional
+    public QueueResponse pause(UUID id, String actor) {
+        return transition(id, Set.of(QueueStatus.ACTIVE), QueueStatus.PAUSED,
+                AuditEvent.AuditAction.QUEUE_PAUSED, "pause", actor);
+    }
+
+    /** Resumes a paused queue: PAUSED -&gt; ACTIVE. */
+    @Transactional
+    public QueueResponse resume(UUID id, String actor) {
+        return transition(id, Set.of(QueueStatus.PAUSED), QueueStatus.ACTIVE,
+                AuditEvent.AuditAction.QUEUE_RESUMED, "resume", actor);
+    }
+
+    /**
+     * Soft-deletes a queue that still has backlog: ACTIVE|PAUSED -&gt; DELETED.
+     * The row is kept (messages, audit) until the backlog drains and a hard
+     * {@link #delete} removes it.
+     */
+    @Transactional
+    public QueueResponse retire(UUID id, String actor) {
+        return transition(id, Set.of(QueueStatus.ACTIVE, QueueStatus.PAUSED), QueueStatus.DELETED,
+                AuditEvent.AuditAction.QUEUE_RETIRED, "retire", actor);
+    }
+
+    /** Recovers a soft-deleted queue: DELETED -&gt; ACTIVE. */
+    @Transactional
+    public QueueResponse restore(UUID id, String actor) {
+        return transition(id, Set.of(QueueStatus.DELETED), QueueStatus.ACTIVE,
+                AuditEvent.AuditAction.QUEUE_RESTORED, "restore", actor);
     }
 
     /**
@@ -112,13 +165,46 @@ public class QueueService {
      * the foreign key cannot turn into a 500.
      */
     @Transactional
-    public void delete(UUID id) {
+    public void delete(UUID id, String actor) {
         QueueConfiguration queue = findOrThrow(id);
         if (messageRecordRepository.countByQueueId(id) > 0) {
             throw new ConflictException(
                     "Queue still contains messages; pause it and wait for the backlog to drain first");
         }
+        auditEventRepository.save(new AuditEvent(
+                AuditEvent.AuditAction.QUEUE_DELETED, actor, TARGET_QUEUE, id,
+                "Queue '" + queue.getName() + "' physically deleted", Instant.now()));
         queueRepository.delete(queue);
+    }
+
+    private QueueResponse transition(UUID id, Set<QueueStatus> allowedFrom, QueueStatus target,
+                                     AuditEvent.AuditAction action, String verb, String actor) {
+        QueueConfiguration queue = findOrThrow(id);
+        if (!allowedFrom.contains(queue.getStatus())) {
+            throw new ConflictException("Cannot " + verb + " queue '" + queue.getName()
+                    + "' in status " + queue.getStatus());
+        }
+        queue.setStatus(target);
+        QueueConfiguration saved = persist(queue, action, actor, "Status -> " + target);
+        return QueueResponse.from(saved);
+    }
+
+    /**
+     * Flushes the write inside the transaction so stale-version races surface
+     * as {@link OptimisticLockingFailureException} here, where they can be
+     * translated into a client-facing 409.
+     */
+    private QueueConfiguration persist(QueueConfiguration queue, AuditEvent.AuditAction action,
+                                       String actor, String detail) {
+        try {
+            QueueConfiguration saved = queueRepository.saveAndFlush(queue);
+            auditEventRepository.save(new AuditEvent(
+                    action, actor, TARGET_QUEUE, saved.getId(), detail, Instant.now()));
+            return saved;
+        } catch (OptimisticLockingFailureException ex) {
+            throw new ConflictException(
+                    "Queue was modified concurrently by another operator; reload it and retry");
+        }
     }
 
     private QueueConfiguration findOrThrow(UUID id) {

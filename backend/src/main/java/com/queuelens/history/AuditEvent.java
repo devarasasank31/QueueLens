@@ -33,6 +33,8 @@ public class AuditEvent extends BaseEntity {
         QUEUE_DELETED,
         QUEUE_PAUSED,
         QUEUE_RESUMED,
+        QUEUE_RETIRED,
+        QUEUE_RESTORED,
         MESSAGE_PUBLISHED,
         MESSAGES_BATCH_PUBLISHED,
         CONSUMER_STARTED,

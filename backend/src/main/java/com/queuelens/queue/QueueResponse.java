@@ -17,6 +17,7 @@ public record QueueResponse(
         int consumerConcurrency,
         long processingDelayMs,
         boolean deadLetterEnabled,
+        long version,
         Instant createdAt,
         Instant updatedAt
 ) {
@@ -32,6 +33,7 @@ public record QueueResponse(
                 queue.getConsumerConcurrency(),
                 queue.getProcessingDelayMs(),
                 queue.isDeadLetterEnabled(),
+                queue.getVersion(),
                 queue.getCreatedAt(),
                 queue.getUpdatedAt()
         );
