@@ -1,0 +1,73 @@
+# QueueLens local / demo stack.
+# Runs PostgreSQL, RabbitMQ (management plugin), the Spring Boot backend, and the
+# nginx-served frontend. All secrets come from .env (see .env.example).
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: queuelens-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-queuelens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-queuelens}
+      POSTGRES_DB: ${POSTGRES_DB:-queuelens}
+      TZ: UTC
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-queuelens} -d ${POSTGRES_DB:-queuelens}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    container_name: queuelens-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-queuelens}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-queuelens}
+      TZ: UTC
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  backend:
+    build: ./backend
+    container_name: queuelens-backend
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-queuelens}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-queuelens}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-queuelens}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-queuelens}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-queuelens}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-please-use-a-long-random-secret}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: queuelens-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
