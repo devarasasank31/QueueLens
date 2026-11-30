@@ -23,5 +23,9 @@ public enum MessageState {
     RETRY_PENDING,
     DEAD_LETTERED,
     REQUEUED,
-    EXPIRED
+    EXPIRED;
+
+    /** States that still require work; everything else is finished. */
+    public static final java.util.Set<MessageState> PENDING = java.util.Set.of(
+            PUBLISHED, QUEUED, PROCESSING, FAILED, RETRY_PENDING, REQUEUED);
 }

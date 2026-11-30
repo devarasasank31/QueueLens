@@ -43,6 +43,12 @@ public class ExceptionTestController {
         throw new RateLimitedException("Too many publishes");
     }
 
+    @GetMapping("/data-conflict")
+    void dataConflict() {
+        throw new org.springframework.dao.DataIntegrityViolationException(
+                "duplicate key value violates unique constraint");
+    }
+
     @GetMapping("/boom")
     void boom() {
         throw new IllegalStateException("secret-token-should-not-leak happened here");

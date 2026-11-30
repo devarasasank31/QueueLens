@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -57,6 +58,17 @@ public class GlobalExceptionHandler {
                 .toList();
         return envelope(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Validation failed",
                 request, violations);
+    }
+
+    /**
+     * Unique-constraint and FK violations mean the request collided with data
+     * that already exists — a client-side conflict, not a server fault.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Envelope> handleDataConflict(DataIntegrityViolationException ex,
+                                                       HttpServletRequest request) {
+        return envelope(HttpStatus.CONFLICT, "DATA_CONFLICT",
+                "The request conflicts with existing data", request, List.of());
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})

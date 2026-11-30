@@ -18,6 +18,8 @@ public interface MessageRecordRepository extends JpaRepository<MessageRecord, UU
 
     Optional<MessageRecord> findByQueueIdAndIdempotencyKey(UUID queueId, String idempotencyKey);
 
+    List<MessageRecord> findByQueueIdAndIdempotencyKeyIn(UUID queueId, Collection<String> idempotencyKeys);
+
     boolean existsByQueueIdAndIdempotencyKey(UUID queueId, String idempotencyKey);
 
     Page<MessageRecord> findByQueueId(UUID queueId, Pageable pageable);

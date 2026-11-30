@@ -7,9 +7,9 @@ history, never invented.
 
 | Phase | Planned commits | Actual commits | Status |
 |---|---:|---:|---|
-| 1. Repository foundation | 3 | 0 | Pending |
-| 2. Backend foundation | 3 | 0 | Pending |
-| 3. Queue management | 3 | 0 | Pending |
+| 1. Repository foundation | 3 | 3 | Completed |
+| 2. Backend foundation | 3 | 3 | Completed |
+| 3. Queue management | 3 | 4 | Completed |
 | 4. Message publishing | 3 | 0 | Pending |
 | 5. Consumer processing | 4 | 0 | Pending |
 | 6. Retry and dead-letter | 3 | 0 | Pending |
@@ -19,7 +19,7 @@ history, never invented.
 | 10. Frontend visualization | 3 | 0 | Pending |
 | 11. Integration and quality | 3 | 0 | Pending |
 | 12. Release and documentation | 1 | 0 | Pending |
-| **Total** | **36** | **0** | |
+| **Total** | **36** | **10** | |
 
 ## Phase records
 
@@ -38,6 +38,54 @@ history, never invented.
 - **Results:** all passing.
 - **Remote push verified:** yes — `git ls-remote origin` shows `main` at `bac7f85`.
 - **Remaining work:** backend foundation (Phase 2).
+
+### Phase 2 — Backend foundation (completed)
+
+- **Planned commits:** 3
+- **Actual commits:** 3
+- **Commits:**
+  | Hash | Subject |
+  |---|---|
+  | `52f2291` | feat: configure Spring Boot profiles, PostgreSQL, and Flyway wiring |
+  | `65b9b0b` | feat: add core entities, repositories, and initial Flyway migration |
+  | `819651f` | feat: add exception handling, health checks, OpenAPI docs, and security baseline |
+- **Features:** dev/docker/prod profiles with production secret validation; V1 schema
+  (8 tables) with Testcontainers-backed repositories; RFC-style error envelope +
+  `GlobalExceptionHandler`; `/api/health` (db, Flyway, RabbitMQ, liveness/readiness);
+  OpenAPI 3.1 + Swagger UI; stateless Spring Security baseline (JWT deferred to the
+  security phase); `scripts/run-backend.{ps1,sh}` mapping `.env` to Spring vars
+  (local Postgres on port 5433 to avoid a sibling project's container).
+- **Tests executed:** `mvn test` — 21/21 passing
+  (GlobalExceptionHandlerTest 9, HealthControllerTest 4, QueueRepositoryTest 8).
+  Live verification: `/api/health` → 200 with real details; `/v3/api-docs` → OpenAPI 3.1.
+- **Results:** all passing.
+- **Remote push verified:** yes — `git ls-remote origin` shows `main` at `819651f`.
+- **Remaining work:** queue management APIs (Phase 3).
+
+### Phase 3 — Queue management (completed)
+
+- **Planned commits:** 3
+- **Actual commits:** 4 (one unplanned test-infra fix; see below)
+- **Commits:**
+  | Hash | Subject |
+  |---|---|
+  | `613daaf` | feat: implement queue configuration CRUD API |
+  | `9c6b519` | test: start Testcontainers containers once per JVM |
+  | `d380ba0` | feat: add queue lifecycle transitions with optimistic locking |
+  | `f872184` | feat: add live per-queue statistics endpoint |
+- **Features:** queue CRUD with validation/defaults, name+description search, status
+  filter, pagination, and guarded deletion (409 while messages exist); lifecycle state
+  machine `pause/resume/retire/restore` (`ACTIVE|PAUSED|DELETED`) with Flyway V2
+  `version` column + JPA `@Version` (concurrent writers get 409, never lost updates);
+  audit trail for every mutation via `X-Actor` header; `GET /api/queues/{id}/stats`
+  (state counts, backlog depth, parked DLQ, consumer totals, 1-minute ack rate,
+  oldest-pending age) derived from live queries.
+- **Tests executed:** `mvn test` — 43/43 passing (QueueApiTest 10, QueueLifecycleTest 9
+  incl. a latch-synchronized two-thread pause race with exactly one winner,
+  QueueStatsTest 3, plus Phase 2 suites).
+- **Results:** all passing.
+- **Remote push verified:** yes — `git ls-remote origin` shows `main` at `f872184`.
+- **Remaining work:** message publishing APIs (Phase 4).
 
 _Status-file convention: updates are recorded here after each phase and committed with
 the next unit of work; the final record lands in the Phase 12 documentation commit._

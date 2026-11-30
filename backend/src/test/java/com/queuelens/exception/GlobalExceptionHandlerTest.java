@@ -51,8 +51,15 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void mapsBusinessRuleTo422() throws Exception {
-        mockMvc.perform(get("/probe/business").with(user()).with(SecurityMockMvcRequestPostProcessors.csrf()))
+    void mapsDataIntegrityViolationTo409() throws Exception {
+        mockMvc.perform(get("/probe/data-conflict").with(user()).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DATA_CONFLICT"))
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void mapsBusinessRuleTo422() throws Exception {        mockMvc.perform(get("/probe/business").with(user()).with(SecurityMockMvcRequestPostProcessors.csrf()))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
     }

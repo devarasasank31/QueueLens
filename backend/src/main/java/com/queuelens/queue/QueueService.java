@@ -39,11 +39,6 @@ public class QueueService {
 
     private static final String TARGET_QUEUE = "QUEUE";
 
-    /** Message states that still require work; everything else is finished. */
-    private static final Set<MessageState> PENDING_STATES = Set.of(
-            MessageState.PUBLISHED, MessageState.QUEUED, MessageState.PROCESSING,
-            MessageState.FAILED, MessageState.RETRY_PENDING, MessageState.REQUEUED);
-
     private final QueueConfigurationRepository queueRepository;
     private final MessageRecordRepository messageRecordRepository;
     private final AuditEventRepository auditEventRepository;
@@ -196,10 +191,10 @@ public class QueueService {
         }
 
         long total = byState.values().stream().mapToLong(Long::longValue).sum();
-        long backlog = PENDING_STATES.stream().mapToLong(state -> byState.get(state)).sum();
+        long backlog = MessageState.PENDING.stream().mapToLong(state -> byState.get(state)).sum();
         long ackedLastMinute = messageRecordRepository.countByQueueIdAndAcknowledgedAtAfter(
                 id, Instant.now().minus(60, ChronoUnit.SECONDS));
-        Instant oldestPending = messageRecordRepository.findOldestPublishedAtInStates(id, PENDING_STATES);
+        Instant oldestPending = messageRecordRepository.findOldestPublishedAtInStates(id, MessageState.PENDING);
         Long oldestPendingAgeMs = oldestPending == null
                 ? null
                 : Math.max(0, Instant.now().toEpochMilli() - oldestPending.toEpochMilli());
