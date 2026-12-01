@@ -12,14 +12,14 @@ history, never invented.
 | 3. Queue management | 3 | 4 | Completed |
 | 4. Message publishing | 3 | 3 | Completed |
 | 5. Consumer processing | 4 | 4 | Completed |
-| 6. Retry and dead-letter | 3 | 0 | Pending |
+| 6. Retry and dead-letter | 3 | 1 | In progress |
 | 7. Real-time metrics | 3 | 0 | Pending |
 | 8. Simulation and analytics | 3 | 0 | Pending |
 | 9. Frontend foundation | 4 | 0 | Pending |
 | 10. Frontend visualization | 3 | 0 | Pending |
 | 11. Integration and quality | 3 | 0 | Pending |
 | 12. Release and documentation | 1 | 0 | Pending |
-| **Total** | **36** | **14** | |
+| **Total** | **36** | **15** | |
 
 ## Phase records
 
@@ -114,14 +114,14 @@ history, never invented.
 ### Phase 5 — Consumer processing (completed)
 
 - **Planned commits:** 4
-- **Actual commits:** 4 (this commit's hash is captured with the next update)
+- **Actual commits:** 4
 - **Commits:**
   | Hash | Subject |
   |---|---|
   | `f3f2495` | feat: wire RabbitMQ topology and confirmed publishing |
   | `a0614c6` | feat: add consumer runtime with manual ack and processing attempts |
   | `5c19788` | feat: add consumer lifecycle API with automatic startup wiring |
-  | — | feat: handle consumer failures with dead-letter reconciliation and redelivery recovery (this commit) |
+  | `1ac19ce` | feat: handle consumer failures with dead-letter reconciliation and redelivery recovery |
 - **Features:** broker topology declaration/removal with confirmed publishing
   (work queue `ql.<name>`, shared DLX, per-queue DLQ binding) and a
   broker-startup reconciliation runner; mandatory publishes with per-publish
@@ -147,12 +147,38 @@ history, never invented.
   test; MessagePublishTest's race fixture now declares broker topology, which
   the new unroutable detection exposed as silently discarding payloads).
 - **Results:** all passing.
-- **Remote push verified:** yes for `f3f2495`, `a0614c6`, and `5c19788` —
-  `git ls-remote origin` shows `main` at `5c1978851fda7646b5d6a7d294ada8c5f01e01a6`;
-  this commit's push is verified after it lands and recorded with the next
-  update.
+- **Remote push verified:** yes — `git ls-remote origin` shows `main` at
+  `1ac19ce881d57a5d3dba4b4fbbc14b8a3567c024` (covering `f3f2495`, `a0614c6`,
+  `5c19788`, and `1ac19ce`).
 - **Remaining work:** retry policies and dead-letter browse/replay/dismiss
   (Phase 6).
+
+### Phase 6 — Retry and dead-letter (in progress)
+
+- **Planned commits:** 3
+- **Actual commits:** 1 (this commit's hash is captured with the next update)
+- **Commits:**
+  | Hash | Subject |
+  |---|---|
+  | — | feat: add retry policy API with backoff validation (this commit) |
+- **Features (6.1):** `GET/PUT/DELETE /api/queues/{id}/retry-policy` with
+  upsert semantics and no implicit default — an unconfigured queue answers 404
+  so failures stay `FAILED` for manual inspection; request validation mirrors
+  the V1 schema bounds (`maxAttempts` 0–20, initial/max backoff ≥ 1 ms,
+  multiplier ≥ 1.0, strategy required) plus a cross-field max ≥ initial check;
+  every accepted mutation is audited (`RETRY_POLICY_UPDATED`,
+  `RETRY_POLICY_REMOVED`); deleting a queue cascades to its policy. The delete
+  path clears the eager `queue.retryPolicy` back-reference before removing the
+  child — otherwise the managed parent's `cascade=ALL`/`orphanRemoval`
+  re-manages it at flush and the row silently survives.
+- **Tests executed:** `mvn test` — 105/105 passing (adds RetryPolicyApiTest 6:
+  404-when-unconfigured, create/replace with audit assertions, invalid payloads
+  400 with no side effects, delete + subsequent 404 + audit, unknown-queue 404s,
+  cascade on queue deletion).
+- **Results:** all passing.
+- **Remote push verified:** recorded with the next update.
+- **Remaining work:** `RETRY_PENDING` retry flow and scheduler (6.2), dead-letter
+  browse/replay/dismiss (6.3).
 
 _Status-file convention: updates are recorded here after each phase and committed with
 the next unit of work; the final record lands in the Phase 12 documentation commit._
