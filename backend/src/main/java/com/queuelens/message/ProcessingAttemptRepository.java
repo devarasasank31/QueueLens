@@ -12,6 +12,9 @@ public interface ProcessingAttemptRepository extends JpaRepository<ProcessingAtt
 
     long countByMessageIdAndOutcome(UUID messageId, ProcessingAttempt.AttemptOutcome outcome);
 
+    List<ProcessingAttempt> findByMessageIdAndOutcome(UUID messageId,
+                                                      ProcessingAttempt.AttemptOutcome outcome);
+
     long countByConsumerIdAndStartedAtAfter(UUID consumerId, Instant since);
 
     @Query("select a from ProcessingAttempt a where a.message.id = :messageId order by a.attemptNo asc")

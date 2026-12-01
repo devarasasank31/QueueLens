@@ -113,6 +113,8 @@ public class ProcessingAttempt extends BaseEntity {
     public enum AttemptOutcome {
         IN_FLIGHT,
         SUCCESS,
-        FAILURE
+        FAILURE,
+        /** The consumer died (or the message was dead-lettered) mid-attempt. */
+        INTERRUPTED
     }
 }

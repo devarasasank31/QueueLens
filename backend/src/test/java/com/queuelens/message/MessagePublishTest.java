@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.queuelens.AbstractIntegrationTest;
+import com.queuelens.broker.BrokerTopology;
 import com.queuelens.history.AuditEvent;
 import com.queuelens.history.AuditEventRepository;
 import com.queuelens.queue.QueueConfiguration;
@@ -52,6 +53,9 @@ class MessagePublishTest extends AbstractIntegrationTest {
 
     @Autowired
     private MessageService messageService;
+
+    @Autowired
+    private BrokerTopology brokerTopology;
 
     @BeforeEach
     void resetQueueState() {
@@ -181,6 +185,10 @@ class MessagePublishTest extends AbstractIntegrationTest {
     void concurrentPublishWithSameKeyStoresExactlyOneMessage() throws Exception {
         QueueConfiguration queue = new QueueConfiguration("pub-race", null);
         queueRepository.saveAndFlush(queue);
+        // The row was inserted directly, so declare the topology the queue
+        // API would have: an unroutable publish now fails instead of being
+        // silently discarded by the broker.
+        brokerTopology.declare("pub-race");
         UUID queueId = queue.getId();
 
         int threads = 2;

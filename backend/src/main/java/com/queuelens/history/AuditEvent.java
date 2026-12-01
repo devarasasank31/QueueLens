@@ -41,6 +41,7 @@ public class AuditEvent extends BaseEntity {
         CONSUMER_STARTED,
         CONSUMER_STOPPED,
         CONSUMER_RECONFIGURED,
+        MESSAGE_DEAD_LETTERED,
         DEAD_LETTER_REPLAYED,
         DEAD_LETTER_DISMISSED,
         SIMULATION_STARTED,

@@ -3,6 +3,7 @@ package com.queuelens.broker;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component;
 import com.queuelens.exception.BrokerUnavailableException;
 import com.queuelens.message.MessageRecord;
 import com.queuelens.queue.QueueConfiguration;
+import com.rabbitmq.client.ReturnListener;
 
 /**
  * Hands a stored {@link MessageRecord} to RabbitMQ and waits for the
@@ -19,12 +21,15 @@ import com.queuelens.queue.QueueConfiguration;
  * <p>The send runs on a dedicated channel inside
  * {@link RabbitTemplate#execute}: the channel is switched to confirm mode,
  * the payload is published to the default exchange with the work-queue name
- * as routing key, and {@code waitForConfirms} blocks until the broker has
- * durably accepted the message (or the timeout elapses). Any failure —
- * connection loss, nack, or timeout — surfaces as
- * {@link BrokerUnavailableException} (HTTP 503) so the caller can leave the
- * record in {@code PUBLISHED} and replay it later; the record is only moved
- * to {@code QUEUED} once the confirm arrives.</p>
+ * as routing key and {@code mandatory} set, and {@code waitForConfirms}
+ * blocks until the broker has durably accepted the message (or the timeout
+ * elapses). A mandatory publish the broker cannot route comes back as a
+ * return <em>before</em> its confirm, so an unroutable send (the work queue
+ * disappeared) is detected the same way a connection failure is: it surfaces
+ * as {@link BrokerUnavailableException} (HTTP 503) and the record stays in
+ * {@code PUBLISHED} instead of silently moving to {@code QUEUED} while the
+ * broker discards the payload. The record is only moved to {@code QUEUED}
+ * once a routable, confirmed send is done.</p>
  */
 @Component
 public class BrokerPublisher {
@@ -43,8 +48,9 @@ public class BrokerPublisher {
      * until the broker confirms it.
      *
      * @throws BrokerUnavailableException if the broker does not confirm the
-     *         message in time or the connection fails; the caller keeps the
-     *         record in {@code PUBLISHED} state for a later replay
+     *         message in time, the connection fails, or the work queue is
+     *         gone and the broker routes the send nowhere; the caller keeps
+     *         the record in {@code PUBLISHED} state for a later replay
      */
     public void publishConfirmed(QueueConfiguration queue, MessageRecord record) {
         String workQueue = queue.brokerQueueName();
@@ -54,14 +60,35 @@ public class BrokerPublisher {
         headers.put("attempt-count", record.getAttemptCount());
 
         try {
-            Boolean confirmed = rabbitTemplate.execute(channel -> {
-                channel.confirmSelect();
-                channel.basicPublish("", workQueue, false,
-                        properties(record, headers),
-                        record.getPayload().getBytes(StandardCharsets.UTF_8));
-                return channel.waitForConfirms(CONFIRM_TIMEOUT_MS);
+            PublishOutcome outcome = rabbitTemplate.execute(channel -> {
+                AtomicBoolean returned = new AtomicBoolean(false);
+                ReturnListener returnListener =
+                        (replyCode, replyText, exchange, routingKey, properties, body) ->
+                                returned.set(true);
+                channel.addReturnListener(returnListener);
+                try {
+                    channel.confirmSelect();
+                    // mandatory: an unroutable send must come back as a return
+                    // instead of being dropped after a successful confirm.
+                    channel.basicPublish("", workQueue, true,
+                            properties(record, headers),
+                            record.getPayload().getBytes(StandardCharsets.UTF_8));
+                    boolean confirmed = channel.waitForConfirms(CONFIRM_TIMEOUT_MS);
+                    // The broker sends basic.return before basic.ack, and the
+                    // client dispatches both on the frame thread in order, so
+                    // the flag is set by the time the confirm unblocks us.
+                    return new PublishOutcome(confirmed, returned.get());
+                } finally {
+                    channel.removeReturnListener(returnListener);
+                }
             });
-            if (!Boolean.TRUE.equals(confirmed)) {
+            if (outcome != null && outcome.returned()) {
+                throw new BrokerUnavailableException(
+                        "Broker accepted message " + record.getBrokerMessageId()
+                                + " for queue '" + queue.getName() + "' but routed it nowhere: "
+                                + "work queue '" + workQueue + "' does not exist");
+            }
+            if (outcome == null || !outcome.confirmed()) {
                 throw new BrokerUnavailableException(
                         "Broker did not confirm message " + record.getBrokerMessageId()
                                 + " for queue '" + queue.getName() + "' within "
@@ -76,6 +103,10 @@ public class BrokerPublisher {
                     "Could not publish message " + record.getBrokerMessageId()
                             + " to queue '" + queue.getName() + "': " + ex.getMessage(), ex);
         }
+    }
+
+    /** Result of one confirmed send: whether the broker accepted it and whether it routed. */
+    private record PublishOutcome(boolean confirmed, boolean returned) {
     }
 
     private com.rabbitmq.client.AMQP.BasicProperties properties(MessageRecord record,

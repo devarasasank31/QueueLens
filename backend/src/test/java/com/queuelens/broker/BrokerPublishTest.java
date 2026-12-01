@@ -234,6 +234,41 @@ class BrokerPublishTest extends AbstractIntegrationTest {
                 .isZero();
     }
 
+    /**
+     * A mandatory publish the broker cannot route (the work queue vanished)
+     * must fail with 503 and leave the row replayable, instead of reporting
+     * success for a payload the broker discarded — and the retry after the
+     * topology heals must deliver it.
+     */
+    @Test
+    void publishToAMissingWorkQueueFailsAndTheRowStaysReplayable() throws Exception {
+        UUID queueId = createQueue("bp-unroutable");
+        amqpAdmin.deleteQueue("ql.bp-unroutable", false, false);
+
+        mockMvc.perform(post("/api/queues/{id}/messages", queueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotencyKey\":\"ur-1\",\"payload\":\"survivor\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("BROKER_UNAVAILABLE"));
+
+        MessageRecord record = messageRecordRepository
+                .findByQueueIdAndIdempotencyKey(queueId, "ur-1").orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(record.getState())
+                .as("an unroutable send must not report the message as queued")
+                .isEqualTo(MessageState.PUBLISHED);
+
+        // topology heals (startup sync / restore does this) and the retry
+        // with the same idempotency key re-sends the stored row
+        brokerStartupSync.run(null);
+        mockMvc.perform(post("/api/queues/{id}/messages", queueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotencyKey\":\"ur-1\",\"payload\":\"survivor\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("QUEUED"));
+
+        assertReadyMessages("ql.bp-unroutable", 1);
+    }
+
     /** Passive declare proves the shared DLX exists (throws if it does not). */
     private void assertDeadLetterExchangeExists() {
         Boolean declared = rabbitTemplate.execute(channel -> {

@@ -15,6 +15,7 @@ import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
 import org.springframework.stereotype.Component;
 
 import com.queuelens.broker.BrokerTopology;
+import com.queuelens.deadletter.DeadLetterReconciler;
 import com.queuelens.exception.BrokerUnavailableException;
 import com.queuelens.exception.ConflictException;
 import com.queuelens.queue.QueueConfiguration;
@@ -48,14 +49,17 @@ public class ConsumerRuntime {
     private final ConnectionFactory connectionFactory;
     private final ConsumerMessageHandler handler;
     private final ConsumerInstanceRepository consumerInstanceRepository;
+    private final DeadLetterReconciler deadLetterReconciler;
     private final Map<UUID, ManagedConsumer> consumers = new ConcurrentHashMap<>();
 
     public ConsumerRuntime(ConnectionFactory connectionFactory,
                            ConsumerMessageHandler handler,
-                           ConsumerInstanceRepository consumerInstanceRepository) {
+                           ConsumerInstanceRepository consumerInstanceRepository,
+                           DeadLetterReconciler deadLetterReconciler) {
         this.connectionFactory = connectionFactory;
         this.handler = handler;
         this.consumerInstanceRepository = consumerInstanceRepository;
+        this.deadLetterReconciler = deadLetterReconciler;
     }
 
     /**
@@ -89,6 +93,16 @@ public class ConsumerRuntime {
         instance.setProcessingDelayMs(queue.getProcessingDelayMs());
         instance.markRunning(Instant.now());
         consumerInstanceRepository.save(instance);
+
+        // Reconcile dead-letter residue first (database outage during an
+        // earlier reject, crash inside the handler) so the DLQ the database
+        // never saw is recorded before new work arrives. Best effort: the
+        // sweep logs its own trouble and never blocks the consumer.
+        int reconciled = deadLetterReconciler.sweep(queue);
+        if (reconciled > 0) {
+            log.info("Reconciled {} dead-lettered message(s) from the DLQ of queue '{}'",
+                    reconciled, queue.getName());
+        }
 
         SimpleMessageListenerContainer container =
                 new SimpleMessageListenerContainer(connectionFactory);

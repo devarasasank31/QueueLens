@@ -11,7 +11,7 @@ history, never invented.
 | 2. Backend foundation | 3 | 3 | Completed |
 | 3. Queue management | 3 | 4 | Completed |
 | 4. Message publishing | 3 | 3 | Completed |
-| 5. Consumer processing | 4 | 3 | In progress |
+| 5. Consumer processing | 4 | 4 | Completed |
 | 6. Retry and dead-letter | 3 | 0 | Pending |
 | 7. Real-time metrics | 3 | 0 | Pending |
 | 8. Simulation and analytics | 3 | 0 | Pending |
@@ -19,7 +19,7 @@ history, never invented.
 | 10. Frontend visualization | 3 | 0 | Pending |
 | 11. Integration and quality | 3 | 0 | Pending |
 | 12. Release and documentation | 1 | 0 | Pending |
-| **Total** | **36** | **13** | |
+| **Total** | **36** | **14** | |
 
 ## Phase records
 
@@ -111,19 +111,22 @@ history, never invented.
 - **Remote push verified:** yes — `git ls-remote origin` shows `main` at `68ee1b0`.
 - **Remaining work:** consumer processing (Phase 5).
 
-### Phase 5 — Consumer processing (in progress)
+### Phase 5 — Consumer processing (completed)
 
 - **Planned commits:** 4
-- **Actual commits:** 3 (this commit's hash is captured with the next update)
+- **Actual commits:** 4 (this commit's hash is captured with the next update)
 - **Commits:**
   | Hash | Subject |
   |---|---|
   | `f3f2495` | feat: wire RabbitMQ topology and confirmed publishing |
   | `a0614c6` | feat: add consumer runtime with manual ack and processing attempts |
-  | — | feat: add consumer lifecycle API with automatic startup wiring (this commit) |
-- **Features so far:** broker topology declaration/removal with confirmed
-  publishing (work queue `ql.<name>`, shared DLX, per-queue DLQ binding) and a
-  broker-startup reconciliation runner; consumer runtime with manual ack,
+  | `5c19788` | feat: add consumer lifecycle API with automatic startup wiring |
+  | — | feat: handle consumer failures with dead-letter reconciliation and redelivery recovery (this commit) |
+- **Features:** broker topology declaration/removal with confirmed publishing
+  (work queue `ql.<name>`, shared DLX, per-queue DLQ binding) and a
+  broker-startup reconciliation runner; mandatory publishes with per-publish
+  return-listener detection so an unroutable send fails with 503 instead of
+  silently discarding the payload; consumer runtime with manual ack,
   begin/process/finish transaction boundaries, per-message processing attempts,
   terminal-state idempotency, and DLQ routing for infrastructure failures;
   consumer lifecycle API (`GET/POST /api/queues/{id}/consumer{,/start,/stop}`)
@@ -131,16 +134,25 @@ history, never invented.
   (create/resume/restore/boot) while stops always run; audit events
   `CONSUMER_STARTED/STOPPED`; `@OnDelete(CASCADE)` on all four
   `queue_configuration` foreign keys so the mappings match V1 and a managed
-  child may reference a queue deleted in the same transaction.
-- **Tests executed:** `mvn test` — 80/80 passing as of `a0614c6`;
-  94/94 passing as of this commit (adds ConsumerLifecycleTest 10 and
-  ConsumerAutoStartTest 4).
+  child may reference a queue deleted in the same transaction; redelivery
+  recovery that closes a dead consumer's dangling attempt as `INTERRUPTED`
+  (Flyway V3) and commits `PROCESSING → REQUEUED` before the new attempt;
+  `DeadLetterReconciler` with idempotent record-at-reject plus a `sweep()` that
+  drains DLQ residue the database never saw (called before consumer start);
+  `__ql_crash` fault marker for the unexpected-failure path; audit event
+  `MESSAGE_DEAD_LETTERED`.
+- **Tests executed:** `mvn test` — 80/80 passing as of `a0614c6`,
+  94/94 as of `5c19788`, 99/99 passing as of this commit (adds
+  ConsumerFailureHandlingTest 4 and BrokerPublishTest's unroutable-publish
+  test; MessagePublishTest's race fixture now declares broker topology, which
+  the new unroutable detection exposed as silently discarding payloads).
 - **Results:** all passing.
-- **Remote push verified:** yes for `f3f2495` and `a0614c6` — `git ls-remote
-  origin` shows `main` at `a0614c6`; this commit's push is verified after it
-  lands and recorded with the next update.
-- **Remaining work:** failure handling — DLQ reconciliation and redelivery
-  detection (Phase 5.4).
+- **Remote push verified:** yes for `f3f2495`, `a0614c6`, and `5c19788` —
+  `git ls-remote origin` shows `main` at `5c1978851fda7646b5d6a7d294ada8c5f01e01a6`;
+  this commit's push is verified after it lands and recorded with the next
+  update.
+- **Remaining work:** retry policies and dead-letter browse/replay/dismiss
+  (Phase 6).
 
 _Status-file convention: updates are recorded here after each phase and committed with
 the next unit of work; the final record lands in the Phase 12 documentation commit._
