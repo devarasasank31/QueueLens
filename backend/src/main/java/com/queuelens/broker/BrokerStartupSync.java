@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import com.queuelens.queue.QueueConfiguration;
@@ -20,8 +22,12 @@ import com.queuelens.queue.QueueStatus;
  * <p>Declaration is best-effort: a broker outage at boot is logged and the
  * application still starts — publishes then fail with 503 until the broker
  * returns, and the next restart (or queue restore) re-declares the topology.</p>
+ *
+ * <p>Ordered first among runners so {@link com.queuelens.consumer.ConsumerBootstrap}
+ * attaches listeners only after the work queues exist.</p>
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class BrokerStartupSync implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(BrokerStartupSync.class);

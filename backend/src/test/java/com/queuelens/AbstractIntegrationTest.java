@@ -2,7 +2,9 @@ package com.queuelens;
 
 import java.time.Duration;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -11,6 +13,8 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
+
+import com.queuelens.consumer.ConsumerRuntime;
 
 /**
  * Base class for integration tests. Runs a real PostgreSQL and RabbitMQ via
@@ -60,8 +64,18 @@ public abstract class AbstractIntegrationTest {
         registry.add("logging.level.com.queuelens", () -> "INFO");
     }
 
+    @Autowired
+    private ConsumerRuntime consumerRuntime;
+
     @BeforeEach
     void cleanSharedState() {
         // Subclasses may override; default does nothing.
+    }
+
+    @AfterEach
+    void stopLeakedConsumers() {
+        // The consumer API under test starts real listener containers; never
+        // let one outlive its test and consume the next test's messages.
+        consumerRuntime.stopAll();
     }
 }

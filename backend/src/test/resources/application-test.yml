@@ -7,6 +7,10 @@ logging:
 queuelens:
   jwt:
     secret: test-secret-for-automated-tests-only-0123456789abcdef
+  consumers:
+    # Tests start consumers explicitly so no queue drains another test's
+    # messages behind its back.
+    auto-startup: false
   metrics:
     snapshot-interval-ms: 60000
     retention-hours: 1

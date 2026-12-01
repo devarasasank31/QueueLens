@@ -72,7 +72,10 @@ public class ConsumerRuntime {
         }
         ManagedConsumer existing = consumers.get(queue.getId());
         if (existing != null) {
-            return existing.instance();
+            return consumerInstanceRepository
+                    .findByQueueIdAndName(queue.getId(), DEFAULT_CONSUMER_NAME)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Running consumer instance row is missing for queue " + queue.getId()));
         }
 
         ConsumerInstance instance = consumerInstanceRepository
@@ -108,7 +111,7 @@ public class ConsumerRuntime {
                     "Could not start consumer for queue '" + queue.getName() + "': "
                             + ex.getMessage(), ex);
         }
-        consumers.put(queue.getId(), new ManagedConsumer(instance, container));
+        consumers.put(queue.getId(), new ManagedConsumer(instance.getId(), container));
         log.info("Consumer '{}' started for queue '{}' (concurrency={}, prefetch={})",
                 DEFAULT_CONSUMER_NAME, queue.getName(), queue.getConsumerConcurrency(),
                 queue.getPrefetchCount());
@@ -118,7 +121,8 @@ public class ConsumerRuntime {
     /**
      * Gracefully stops the consumer for {@code queueId} (in-flight deliveries
      * complete first) and marks its {@link ConsumerInstance} stopped. Does
-     * nothing when no consumer is running.
+     * nothing when no consumer is running, including when the queue row has
+     * already been deleted.
      */
     public synchronized void stop(UUID queueId) {
         ManagedConsumer managed = consumers.remove(queueId);
@@ -126,9 +130,14 @@ public class ConsumerRuntime {
             return;
         }
         managed.container().stop();
-        ConsumerInstance instance = managed.instance();
-        instance.markStopped(Instant.now());
-        consumerInstanceRepository.save(instance);
+        // Reload the row in the caller's current session instead of reusing
+        // the instance captured at start time: that one is detached, and
+        // saving it from a different transaction (queue delete, pause, ...)
+        // would drag a stale copy of the queue into that session.
+        consumerInstanceRepository.findById(managed.instanceId()).ifPresent(instance -> {
+            instance.markStopped(Instant.now());
+            consumerInstanceRepository.save(instance);
+        });
         log.info("Consumer '{}' stopped for queue {}", DEFAULT_CONSUMER_NAME, queueId);
     }
 
@@ -148,7 +157,7 @@ public class ConsumerRuntime {
         stopAll();
     }
 
-    private record ManagedConsumer(ConsumerInstance instance,
+    private record ManagedConsumer(UUID instanceId,
                                    SimpleMessageListenerContainer container) {
     }
 }

@@ -3,6 +3,7 @@ package com.queuelens.queue;
 import com.queuelens.broker.BrokerTopology;
 import com.queuelens.common.PageResponse;
 import com.queuelens.consumer.ConsumerInstanceRepository;
+import com.queuelens.consumer.ConsumerService;
 import com.queuelens.consumer.ConsumerState;
 import com.queuelens.deadletter.DeadLetterRecordRepository;
 import com.queuelens.deadletter.DeadLetterState;
@@ -46,19 +47,22 @@ public class QueueService {
     private final DeadLetterRecordRepository deadLetterRecordRepository;
     private final ConsumerInstanceRepository consumerInstanceRepository;
     private final BrokerTopology brokerTopology;
+    private final ConsumerService consumerService;
 
     public QueueService(QueueConfigurationRepository queueRepository,
                         MessageRecordRepository messageRecordRepository,
                         AuditEventRepository auditEventRepository,
                         DeadLetterRecordRepository deadLetterRecordRepository,
                         ConsumerInstanceRepository consumerInstanceRepository,
-                        BrokerTopology brokerTopology) {
+                        BrokerTopology brokerTopology,
+                        ConsumerService consumerService) {
         this.queueRepository = queueRepository;
         this.messageRecordRepository = messageRecordRepository;
         this.auditEventRepository = auditEventRepository;
         this.deadLetterRecordRepository = deadLetterRecordRepository;
         this.consumerInstanceRepository = consumerInstanceRepository;
         this.brokerTopology = brokerTopology;
+        this.consumerService = consumerService;
     }
 
     @Transactional
@@ -88,6 +92,8 @@ public class QueueService {
         // whole create rolls back with 503 instead of leaving a queue that
         // would silently swallow publishes (no work queue to route to).
         brokerTopology.declare(saved.getName());
+        // Automatic consumer management (no-op while auto-startup is off).
+        consumerService.startIfEnabled(saved, actor);
         return QueueResponse.from(saved);
     }
 
@@ -232,6 +238,9 @@ public class QueueService {
             throw new ConflictException(
                     "Queue still contains messages; pause it and wait for the backlog to drain first");
         }
+        // Detach the consumer first: a listener must not outlive the queue
+        // row (or keep consuming from topology that is about to be removed).
+        consumerService.stopIfRunning(queue, actor, "queue deleted");
         // Broker first: a 503 here keeps the row (and its audit) intact so the
         // removal can be retried instead of orphaning broker queues.
         brokerTopology.remove(queue.getName());
@@ -254,6 +263,12 @@ public class QueueService {
             // Idempotent: re-declaring on resume/restore heals topology that
             // disappeared while the queue was not accepting traffic.
             brokerTopology.declare(saved.getName());
+            // Automatic consumer management (no-op while auto-startup is off).
+            consumerService.startIfEnabled(saved, actor);
+        } else {
+            // Never gated: a queue that stops accepting traffic must not keep
+            // consuming it. No-op when no consumer is attached.
+            consumerService.stopIfRunning(saved, actor, "queue " + verb + "d");
         }
         return QueueResponse.from(saved);
     }

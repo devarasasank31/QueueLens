@@ -14,6 +14,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+
 import com.queuelens.common.BaseEntity;
 import com.queuelens.queue.QueueConfiguration;
 
@@ -36,6 +39,10 @@ public class ConsumerInstance extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "queue_id", nullable = false)
+    // Mirrors ON DELETE CASCADE in V1: the row is removed with its queue, so
+    // Hibernate must tolerate a managed instance referencing a queue that is
+    // being deleted in the same transaction (flush-time cascade check).
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private QueueConfiguration queue;
 
     @Column(name = "name", nullable = false, length = 120)

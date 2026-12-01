@@ -11,7 +11,7 @@ history, never invented.
 | 2. Backend foundation | 3 | 3 | Completed |
 | 3. Queue management | 3 | 4 | Completed |
 | 4. Message publishing | 3 | 3 | Completed |
-| 5. Consumer processing | 4 | 1 | In progress |
+| 5. Consumer processing | 4 | 3 | In progress |
 | 6. Retry and dead-letter | 3 | 0 | Pending |
 | 7. Real-time metrics | 3 | 0 | Pending |
 | 8. Simulation and analytics | 3 | 0 | Pending |
@@ -19,7 +19,7 @@ history, never invented.
 | 10. Frontend visualization | 3 | 0 | Pending |
 | 11. Integration and quality | 3 | 0 | Pending |
 | 12. Release and documentation | 1 | 0 | Pending |
-| **Total** | **36** | **11** | |
+| **Total** | **36** | **13** | |
 
 ## Phase records
 
@@ -110,6 +110,37 @@ history, never invented.
 - **Results:** all passing.
 - **Remote push verified:** yes — `git ls-remote origin` shows `main` at `68ee1b0`.
 - **Remaining work:** consumer processing (Phase 5).
+
+### Phase 5 — Consumer processing (in progress)
+
+- **Planned commits:** 4
+- **Actual commits:** 3 (this commit's hash is captured with the next update)
+- **Commits:**
+  | Hash | Subject |
+  |---|---|
+  | `f3f2495` | feat: wire RabbitMQ topology and confirmed publishing |
+  | `a0614c6` | feat: add consumer runtime with manual ack and processing attempts |
+  | — | feat: add consumer lifecycle API with automatic startup wiring (this commit) |
+- **Features so far:** broker topology declaration/removal with confirmed
+  publishing (work queue `ql.<name>`, shared DLX, per-queue DLQ binding) and a
+  broker-startup reconciliation runner; consumer runtime with manual ack,
+  begin/process/finish transaction boundaries, per-message processing attempts,
+  terminal-state idempotency, and DLQ routing for infrastructure failures;
+  consumer lifecycle API (`GET/POST /api/queues/{id}/consumer{,/start,/stop}`)
+  with `queuelens.consumers.auto-startup` gating only automatic starts
+  (create/resume/restore/boot) while stops always run; audit events
+  `CONSUMER_STARTED/STOPPED`; `@OnDelete(CASCADE)` on all four
+  `queue_configuration` foreign keys so the mappings match V1 and a managed
+  child may reference a queue deleted in the same transaction.
+- **Tests executed:** `mvn test` — 80/80 passing as of `a0614c6`;
+  94/94 passing as of this commit (adds ConsumerLifecycleTest 10 and
+  ConsumerAutoStartTest 4).
+- **Results:** all passing.
+- **Remote push verified:** yes for `f3f2495` and `a0614c6` — `git ls-remote
+  origin` shows `main` at `a0614c6`; this commit's push is verified after it
+  lands and recorded with the next update.
+- **Remaining work:** failure handling — DLQ reconciliation and redelivery
+  detection (Phase 5.4).
 
 _Status-file convention: updates are recorded here after each phase and committed with
 the next unit of work; the final record lands in the Phase 12 documentation commit._

@@ -14,6 +14,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+
 import com.queuelens.common.BaseEntity;
 import com.queuelens.queue.QueueConfiguration;
 
@@ -39,6 +42,9 @@ public class MessageRecord extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "queue_id", nullable = false)
+    // Mirrors ON DELETE CASCADE in V1 (flush-time cascade check, see
+    // ConsumerInstance.queue).
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private QueueConfiguration queue;
 
     /** Stable identifier carried in the AMQP {@code message_id} property. */

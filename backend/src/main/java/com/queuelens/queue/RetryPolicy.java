@@ -12,6 +12,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
+
 import com.queuelens.common.BaseEntity;
 
 /**
@@ -27,6 +30,9 @@ public class RetryPolicy extends BaseEntity {
 
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "queue_id", nullable = false, unique = true)
+    // Mirrors ON DELETE CASCADE in V1 (flush-time cascade check, see
+    // ConsumerInstance.queue).
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private QueueConfiguration queue;
 
     @Column(name = "max_attempts", nullable = false)

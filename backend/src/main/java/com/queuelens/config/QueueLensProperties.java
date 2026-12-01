@@ -14,8 +14,17 @@ public record QueueLensProperties(
         Cors cors,
         Metrics metrics,
         Simulation simulation,
-        Seed seed
+        Seed seed,
+        Consumers consumers
 ) {
+    public QueueLensProperties {
+        // Optional so contexts without the key still bind; application.yml
+        // documents the default explicitly.
+        if (consumers == null) {
+            consumers = new Consumers(true);
+        }
+    }
+
     public record Jwt(String secret, long tokenTtlMinutes) {
         public Jwt {
             if (secret == null || secret.isBlank()) {
@@ -37,5 +46,8 @@ public record QueueLensProperties(
     }
 
     public record Seed(boolean enabled) {
+    }
+
+    public record Consumers(boolean autoStartup) {
     }
 }

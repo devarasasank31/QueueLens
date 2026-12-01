@@ -93,6 +93,12 @@ queuelens:
     max-concurrent-runs: ${SIMULATION_MAX_CONCURRENT:3}
   seed:
     enabled: ${SEED_DEMO_DATA:false}
+  consumers:
+    # When true, QueueLens runs consumers for ACTIVE queues automatically:
+    # at startup and on queue create/resume/restore. When false, consumers
+    # start only through POST /api/queues/{id}/consumer/start (the test
+    # profile sets false so tests drive consumption explicitly).
+    auto-startup: ${CONSUMERS_AUTOSTARTUP:true}
   security:
     bootstrap:
       # Initial operator account created on first startup when no users exist.
