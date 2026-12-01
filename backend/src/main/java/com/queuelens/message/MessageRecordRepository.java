@@ -100,6 +100,23 @@ public interface MessageRecordRepository
             """)
     int markQueuedIfRetrying(@Param("id") UUID id, @Param("now") Instant now);
 
+    /**
+     * Claim taken by a dead-letter replay before its broker send: the source
+     * row moves DEAD_LETTERED -&gt; PUBLISHED so the re-published copy can
+     * never be handed to a consumer while the row still reads
+     * {@code DEAD_LETTERED} — {@code beginAttempt} treats that as a settled
+     * duplicate and would ack the copy away. Returns 1 only for the call
+     * that performed the claim.
+     */
+    @Modifying
+    @Query("""
+            update MessageRecord m
+            set m.state = com.queuelens.message.MessageState.PUBLISHED
+            where m.id = :id
+              and m.state = com.queuelens.message.MessageState.DEAD_LETTERED
+            """)
+    int markPublishedIfDeadLettered(@Param("id") UUID id);
+
     @Query("""
             select min(m.publishedAt) from MessageRecord m
             where m.queue.id = :queueId and m.state in :states

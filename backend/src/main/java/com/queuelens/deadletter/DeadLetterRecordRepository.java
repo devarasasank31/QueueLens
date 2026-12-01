@@ -12,6 +12,10 @@ public interface DeadLetterRecordRepository extends JpaRepository<DeadLetterReco
 
     Page<DeadLetterRecord> findByQueueIdOrderByFailedAtDesc(UUID queueId, Pageable pageable);
 
+    Page<DeadLetterRecord> findByQueueIdAndStateOrderByFailedAtDesc(UUID queueId,
+                                                                   DeadLetterState state,
+                                                                   Pageable pageable);
+
     Optional<DeadLetterRecord> findByBrokerMessageId(String brokerMessageId);
 
     long countByQueueId(UUID queueId);

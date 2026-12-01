@@ -191,9 +191,8 @@ public class DeadLetterReconciler {
     private RecordOutcome persistDeadLetter(UUID queueId, String brokerMessageId, String payload,
                                             String failureReason,
                                             ProcessingAttempt.AttemptOutcome orphanOutcome) {
-        if (deadLetterRecordRepository.findByBrokerMessageId(brokerMessageId).isPresent()) {
-            return RecordOutcome.ALREADY_RECORDED;
-        }
+        boolean alreadyRecorded = deadLetterRecordRepository
+                .findByBrokerMessageId(brokerMessageId).isPresent();
         QueueConfiguration queue = queueRepository.findById(queueId).orElse(null);
         if (queue == null) {
             log.error("Cannot record dead-letter for message {}: queue {} no longer exists",
@@ -211,12 +210,26 @@ public class DeadLetterReconciler {
             return RecordOutcome.SOURCE_SETTLED;
         }
         Instant now = Instant.now();
-        if (record != null) {
+        // Reconcile the source row: a fresh recording always parks it, but a
+        // repeat recording only does so while a live delivery is being
+        // settled (PROCESSING/FAILED). A stale copy that surfaces after the
+        // message was replayed — the row reads QUEUED again — must not drag
+        // it back to DEAD_LETTERED; the row is left for the delivery in hand.
+        boolean reconcileRow = record != null && (!alreadyRecorded
+                || record.getState() == MessageState.PROCESSING
+                || record.getState() == MessageState.FAILED);
+        if (reconcileRow) {
             // A dead-lettered row must never keep an attempt in flight.
             completeOrphanedAttempts(record, orphanOutcome, failureReason, now);
             record.setState(MessageState.DEAD_LETTERED);
             record.setLastError(failureReason);
             messageRecordRepository.save(record);
+        }
+        if (alreadyRecorded) {
+            // A replay can dead-letter the same message again: the source row
+            // has been reconciled above, but the parked record and its audit
+            // entry stay singular (keyed by broker message id).
+            return RecordOutcome.ALREADY_RECORDED;
         }
         int retries = record == null ? 0 : Math.max(0, record.getAttemptCount() - 1);
         deadLetterRecordRepository.save(new DeadLetterRecord(queue, brokerMessageId, payload,

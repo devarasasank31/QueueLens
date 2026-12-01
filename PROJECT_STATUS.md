@@ -12,7 +12,7 @@ history, never invented.
 | 3. Queue management | 3 | 4 | Completed |
 | 4. Message publishing | 3 | 3 | Completed |
 | 5. Consumer processing | 4 | 4 | Completed |
-| 6. Retry and dead-letter | 3 | 2 | In progress |
+| 6. Retry and dead-letter | 3 | 3 | Completed |
 | 7. Real-time metrics | 3 | 0 | Pending |
 | 8. Simulation and analytics | 3 | 0 | Pending |
 | 9. Frontend foundation | 4 | 0 | Pending |
