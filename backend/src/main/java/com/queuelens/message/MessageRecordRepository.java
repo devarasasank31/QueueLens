@@ -66,6 +66,40 @@ public interface MessageRecordRepository
             """)
     int markQueuedIfPublished(@Param("id") UUID id, @Param("now") Instant now);
 
+    /**
+     * Due retries on ACTIVE queues, oldest first — exactly the rows the
+     * scheduler may re-publish this tick. Queues that were paused or retired
+     * after a message was parked keep their retries until they are active
+     * again; the conditional transition below is the second line of defence
+     * if the status changes between this query and the re-publish.
+     */
+    @Query("""
+            select m from MessageRecord m join m.queue q
+            where m.state = com.queuelens.message.MessageState.RETRY_PENDING
+              and m.nextRetryAt <= :now
+              and q.status = com.queuelens.queue.QueueStatus.ACTIVE
+            order by m.nextRetryAt asc
+            """)
+    List<MessageRecord> findDueRetries(@Param("now") Instant now, Pageable pageable);
+
+    /**
+     * Conditional RETRY_PENDING -> QUEUED transition used after the scheduler
+     * confirms a re-publish. Returns 1 only for the call that performed the
+     * transition, so a row already consumed (or claimed by a concurrent tick)
+     * is never clobbered back to a state it has left — the same guard as
+     * {@link #markQueuedIfPublished}.
+     */
+    @Modifying
+    @Query("""
+            update MessageRecord m
+            set m.state = com.queuelens.message.MessageState.QUEUED,
+                m.queuedAt = :now,
+                m.nextRetryAt = null
+            where m.id = :id
+              and m.state = com.queuelens.message.MessageState.RETRY_PENDING
+            """)
+    int markQueuedIfRetrying(@Param("id") UUID id, @Param("now") Instant now);
+
     @Query("""
             select min(m.publishedAt) from MessageRecord m
             where m.queue.id = :queueId and m.state in :states

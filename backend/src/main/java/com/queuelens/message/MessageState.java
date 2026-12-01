@@ -6,9 +6,11 @@ package com.queuelens.message;
  * <p>Happy path: {@link #PUBLISHED} → {@link #QUEUED} → {@link #PROCESSING} →
  * {@link #ACKNOWLEDGED}.</p>
  *
- * <p>Failure path: {@link #PROCESSING} → {@link #FAILED} →
- * {@link #RETRY_PENDING} → {@link #PROCESSING}; once retries are exhausted:
- * {@link #FAILED} → {@link #DEAD_LETTERED}.</p>
+ * <p>Failure path: {@link #PROCESSING} → {@link #RETRY_PENDING} →
+ * {@link #PROCESSING} while a retry policy still has attempts left; without
+ * a policy the row stops at {@link #FAILED} for manual inspection, and once
+ * the policy's attempts are exhausted it passes through {@link #FAILED} to
+ * {@link #DEAD_LETTERED}.</p>
  *
  * <p>{@link #REQUEUED} covers redelivery of an in-flight message whose consumer
  * died before acknowledging (at-least-once semantics), {@link #EXPIRED} covers

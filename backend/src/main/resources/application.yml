@@ -99,6 +99,10 @@ queuelens:
     # start only through POST /api/queues/{id}/consumer/start (the test
     # profile sets false so tests drive consumption explicitly).
     auto-startup: ${CONSUMERS_AUTOSTARTUP:true}
+  retry:
+    # How often the scheduler looks for RETRY_PENDING messages whose backoff
+    # has elapsed and re-publishes them to the work queue.
+    poll-interval-ms: ${RETRY_POLL_INTERVAL_MS:1000}
   security:
     bootstrap:
       # Initial operator account created on first startup when no users exist.

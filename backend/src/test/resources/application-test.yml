@@ -11,6 +11,10 @@ queuelens:
     # Tests start consumers explicitly so no queue drains another test's
     # messages behind its back.
     auto-startup: false
+  retry:
+    # Ordinary tests drive retries by invoking the scheduler directly; only
+    # the scheduler wiring test overrides this down to a fast interval.
+    poll-interval-ms: 3600000
   metrics:
     snapshot-interval-ms: 60000
     retention-hours: 1

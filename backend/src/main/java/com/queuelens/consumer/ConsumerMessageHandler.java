@@ -16,6 +16,7 @@ import com.queuelens.message.MessageRecordRepository;
 import com.queuelens.message.MessageState;
 import com.queuelens.message.ProcessingAttempt;
 import com.queuelens.message.ProcessingAttemptRepository;
+import com.queuelens.queue.RetryPolicy;
 import com.rabbitmq.client.Channel;
 
 /**
@@ -34,11 +35,17 @@ import com.rabbitmq.client.Channel;
  *   <li><b>process</b> (no transaction): run the {@link MessageProcessor} —
  *       database transactions are never held across the processing delay;</li>
  *   <li><b>finish</b> (transaction): write the outcome —
- *       {@code ACKNOWLEDGED} with a {@code SUCCESS} attempt, or
- *       {@code FAILED} with a {@code FAILURE} attempt carrying the error;</li>
+ *       {@code ACKNOWLEDGED} with a {@code SUCCESS} attempt, or the failure
+ *       decision: with no retry policy the row stops at {@code FAILED}; with
+ *       a policy that still has attempts it parks {@code RETRY_PENDING} with
+ *       a due time for the scheduler; with the attempts exhausted it fails
+ *       and is dead-lettered through the reconciler;</li>
  *   <li><b>ack</b>: the broker delivery is acknowledged only after the
  *       outcome is committed, so a crash in between simply redelivers
- *       (at-least-once) instead of losing the result.</li>
+ *       (at-least-once) instead of losing the result. A delivery whose
+ *       retries were exhausted is acknowledged only once the dead-letter is
+ *       recorded; if recording failed, it is rejected so the copy waits in
+ *       the dead-letter queue for the sweep on the next consumer start.</li>
  * </ol>
  *
  * <p>Deliveries that no longer map to a row (purged mid-flight, or already
@@ -92,8 +99,15 @@ public class ConsumerMessageHandler {
         String payload = new String(message.getBody(), StandardCharsets.UTF_8);
         boolean redelivered = message.getMessageProperties().isRedelivered();
         try {
-            processDelivery(queueId, consumer, brokerMessageId, redelivered);
-            channel.basicAck(deliveryTag, false);
+            if (processDelivery(queueId, consumer, brokerMessageId, redelivered, payload)) {
+                channel.basicAck(deliveryTag, false);
+            } else {
+                // Retries exhausted and the dead-letter could not be recorded
+                // (database trouble). Reject so the DLX routes a copy to the
+                // dead-letter queue, where the sweep on the next consumer
+                // start reconciles it — acking would destroy the only copy.
+                channel.basicReject(deliveryTag, false);
+            }
         } catch (DeliverySkippedException skipped) {
             // Already settled (or gone) in the database — acknowledge so the
             // broker never hands it out again.
@@ -116,8 +130,14 @@ public class ConsumerMessageHandler {
         }
     }
 
-    private void processDelivery(UUID queueId, ConsumerInstance consumer, String brokerMessageId,
-                                 boolean redelivered) {
+    /**
+     * Runs the full settle pipeline for one delivery and reports how the
+     * broker copy should be acknowledged: {@code true} for ack, {@code false}
+     * when retries were exhausted and the dead-letter recording failed (the
+     * copy must then survive in the DLQ for the sweep).
+     */
+    private boolean processDelivery(UUID queueId, ConsumerInstance consumer, String brokerMessageId,
+                                    boolean redelivered, String payload) {
         if (redelivered) {
             // The broker is redelivering a delivery whose consumer died before
             // acknowledging. Close the interrupted attempt in its own
@@ -146,13 +166,24 @@ public class ConsumerMessageHandler {
         if (failure == null) {
             transactionTemplate.executeWithoutResult(
                     status -> finishSuccess(start, durationMs));
-        } else {
-            log.debug("Processing failed for message {} on queue {}: {}",
-                    start.messageId(), start.queueName(), failure);
-            final String failureMessage = failure;
-            transactionTemplate.executeWithoutResult(
-                    status -> finishFailure(start, durationMs, failureMessage));
+            return true;
         }
+        log.debug("Processing failed for message {} on queue {}: {}",
+                start.messageId(), start.queueName(), failure);
+        final String failureMessage = failure;
+        FailureOutcome outcome = transactionTemplate.execute(
+                status -> finishFailure(start, durationMs, failureMessage));
+        if (outcome == FailureOutcome.EXHAUSTED) {
+            // The policy has no attempts left: park the message as a
+            // dead-letter through the reconciler, exactly as an
+            // infrastructure failure is parked, now that its failure commit
+            // is durable.
+            DeadLetterReconciler.RecordOutcome recorded =
+                    deadLetterReconciler.recordOrConfirm(queueId, brokerMessageId, payload,
+                            failureMessage, ProcessingAttempt.AttemptOutcome.FAILURE);
+            return recorded != DeadLetterReconciler.RecordOutcome.FAILED;
+        }
+        return true;
     }
 
     /**
@@ -221,6 +252,10 @@ public class ConsumerMessageHandler {
         record.setAttemptCount(attemptNo);
         record.setProcessingStartedAt(now);
         record.setConsumerId(consumer.id());
+        // The due time only means something while the row waits for its next
+        // delivery; a fresh attempt clears it (the finish decision sets it
+        // again if this attempt fails and a retry is scheduled).
+        record.setNextRetryAt(null);
 
         ProcessingAttempt attempt = new ProcessingAttempt(record, consumer, attemptNo, now);
         attemptRepository.save(attempt);
@@ -245,12 +280,31 @@ public class ConsumerMessageHandler {
         attempt.complete(ProcessingAttempt.AttemptOutcome.SUCCESS, Instant.now(), durationMs, null);
     }
 
-    private void finishFailure(Start start, long durationMs, String failure) {
+    private FailureOutcome finishFailure(Start start, long durationMs, String failure) {
         MessageRecord record = messageRecordRepository.findById(start.messageId())
                 .orElseThrow(() -> new DeliverySkippedException(
                         "row for " + start.messageId() + " disappeared before completion"));
+        FailureOutcome outcome = FailureOutcome.FAILED;
         if (record.getState() == MessageState.PROCESSING) {
-            record.setState(MessageState.FAILED);
+            RetryPolicy policy = record.getQueue().getRetryPolicy();
+            Instant now = Instant.now();
+            if (policy != null && start.attemptNo() < policy.getMaxAttempts()) {
+                // Attempts remain under the policy: park the row with its
+                // backoff due time; the scheduler re-publishes it when due.
+                record.setState(MessageState.RETRY_PENDING);
+                record.setNextRetryAt(now.plusMillis(
+                        policy.backoffDelayFor(start.attemptNo())));
+                outcome = FailureOutcome.RETRY_SCHEDULED;
+            } else {
+                // No policy (failures stay FAILED for manual inspection) or
+                // the attempts are exhausted (maxAttempts counts every
+                // attempt including the first): the caller dead-letters an
+                // exhausted row after this commit.
+                record.setState(MessageState.FAILED);
+                record.setNextRetryAt(null);
+                outcome = policy == null ? FailureOutcome.FAILED
+                        : FailureOutcome.EXHAUSTED;
+            }
             record.setLastProcessingMs(durationMs);
             record.setLastError(failure);
         }
@@ -259,6 +313,17 @@ public class ConsumerMessageHandler {
                         "attempt for " + start.messageId() + " disappeared before completion"));
         attempt.complete(ProcessingAttempt.AttemptOutcome.FAILURE, Instant.now(), durationMs,
                 failure);
+        return outcome;
+    }
+
+    /** How the finish-failure transaction settled the row; drives the broker ack. */
+    private enum FailureOutcome {
+        /** No policy (or a concurrently settled row): parked FAILED. */
+        FAILED,
+        /** Policy in force with attempts left: parked RETRY_PENDING, due later. */
+        RETRY_SCHEDULED,
+        /** Policy in force, attempts exhausted: dead-letter after this commit. */
+        EXHAUSTED
     }
 
     /** Everything one processing run needs, captured inside the begin transaction. */

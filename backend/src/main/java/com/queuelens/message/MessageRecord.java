@@ -35,7 +35,8 @@ import com.queuelens.queue.QueueConfiguration;
     indexes = {
         @Index(name = "idx_message_queue_state", columnList = "queue_id, state"),
         @Index(name = "idx_message_published_at", columnList = "published_at"),
-        @Index(name = "idx_message_state_published", columnList = "state, published_at")
+        @Index(name = "idx_message_state_published", columnList = "state, published_at"),
+        @Index(name = "idx_message_state_next_retry", columnList = "state, next_retry_at")
     }
 )
 public class MessageRecord extends BaseEntity {
@@ -86,6 +87,15 @@ public class MessageRecord extends BaseEntity {
 
     @Column(name = "consumer_id")
     private UUID consumerId;
+
+    /**
+     * Earliest instant a {@link MessageState#RETRY_PENDING} row may be
+     * re-published (failure time plus the policy's backoff). Null in every
+     * other state; the scheduler selects due work on {@code (state,
+     * next_retry_at)}.
+     */
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
 
     /** Duration of the last processing attempt in milliseconds. */
     @Column(name = "last_processing_ms")
@@ -195,6 +205,14 @@ public class MessageRecord extends BaseEntity {
 
     public void setLastProcessingMs(Long lastProcessingMs) {
         this.lastProcessingMs = lastProcessingMs;
+    }
+
+    public Instant getNextRetryAt() {
+        return nextRetryAt;
+    }
+
+    public void setNextRetryAt(Instant nextRetryAt) {
+        this.nextRetryAt = nextRetryAt;
     }
 
     /** End-to-end latency from publish to acknowledgement, if completed. */

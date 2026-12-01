@@ -12,14 +12,14 @@ history, never invented.
 | 3. Queue management | 3 | 4 | Completed |
 | 4. Message publishing | 3 | 3 | Completed |
 | 5. Consumer processing | 4 | 4 | Completed |
-| 6. Retry and dead-letter | 3 | 1 | In progress |
+| 6. Retry and dead-letter | 3 | 2 | In progress |
 | 7. Real-time metrics | 3 | 0 | Pending |
 | 8. Simulation and analytics | 3 | 0 | Pending |
 | 9. Frontend foundation | 4 | 0 | Pending |
 | 10. Frontend visualization | 3 | 0 | Pending |
 | 11. Integration and quality | 3 | 0 | Pending |
 | 12. Release and documentation | 1 | 0 | Pending |
-| **Total** | **36** | **15** | |
+| **Total** | **36** | **16** | |
 
 ## Phase records
 
@@ -156,11 +156,12 @@ history, never invented.
 ### Phase 6 — Retry and dead-letter (in progress)
 
 - **Planned commits:** 3
-- **Actual commits:** 1 (this commit's hash is captured with the next update)
+- **Actual commits:** 2 (this commit's hash is captured with the next update)
 - **Commits:**
   | Hash | Subject |
   |---|---|
-  | — | feat: add retry policy API with backoff validation (this commit) |
+  | `e7d81a9` | feat: add retry policy API with backoff validation |
+  | — | feat: schedule retry re-publication for failed messages (this commit) |
 - **Features (6.1):** `GET/PUT/DELETE /api/queues/{id}/retry-policy` with
   upsert semantics and no implicit default — an unconfigured queue answers 404
   so failures stay `FAILED` for manual inspection; request validation mirrors
@@ -171,14 +172,32 @@ history, never invented.
   path clears the eager `queue.retryPolicy` back-reference before removing the
   child — otherwise the managed parent's `cascade=ALL`/`orphanRemoval`
   re-manages it at flush and the row silently survives.
-- **Tests executed:** `mvn test` — 105/105 passing (adds RetryPolicyApiTest 6:
-  404-when-unconfigured, create/replace with audit assertions, invalid payloads
-  400 with no side effects, delete + subsequent 404 + audit, unknown-queue 404s,
-  cascade on queue deletion).
+- **Features (6.2):** Flyway V4 adds `message_record.next_retry_at` with a
+  `(state, next_retry_at)` index; the consumer's finish-failure decision parks
+  a failed message `RETRY_PENDING` with `backoffDelayFor(attempt)` while the
+  policy has attempts left, stops at `FAILED` without a policy, and
+  dead-letters through the reconciler when `maxAttempts` (total attempts
+  including the first) is exhausted — acknowledging the delivery only once
+  the dead-letter is recorded, or rejecting it into the DLQ when recording
+  fails so the sweep can reconcile; `RetryScheduler` polls due rows on
+  `ACTIVE` queues every `queuelens.retry.poll-interval-ms` (default 1000 ms,
+  test profile 1 h), confirms the re-publish, then moves the row
+  `RETRY_PENDING → QUEUED` with a conditional update so a claimed or settled
+  row is never clobbered; `@EnableScheduling` on the application.
+- **Tests executed:** `mvn test` — 105/105 as of `e7d81a9` (RetryPolicyApiTest
+  6), 110/110 as of this commit (adds RetryFlowTest 5: end-to-end
+  park→republish→ack driven by a fail-once `@Primary` processor with an exact
+  failure+backoff due-time assertion; exhaustion → `DEAD_LETTERED` with the
+  parked record, audit entry, and both attempts `FAILURE`; a paused queue
+  keeping its due retry through several 100 ms ticks until resumed; the 100 ms
+  scheduled-poll wiring with no consumer running; and a `CyclicBarrier` race
+  where two concurrent claims of one due retry produce exactly one `QUEUED`
+  transition).
 - **Results:** all passing.
-- **Remote push verified:** recorded with the next update.
-- **Remaining work:** `RETRY_PENDING` retry flow and scheduler (6.2), dead-letter
-  browse/replay/dismiss (6.3).
+- **Remote push verified:** `e7d81a9` yes — `git ls-remote origin` shows
+  `main` at `e7d81a99184cdc3335e9c4098e045ef793d4d924`; this commit's push is
+  verified after it lands and recorded with the next update.
+- **Remaining work:** dead-letter browse/replay/dismiss (6.3).
 
 _Status-file convention: updates are recorded here after each phase and committed with
 the next unit of work; the final record lands in the Phase 12 documentation commit._
