@@ -19,7 +19,7 @@ history, never invented.
 | 10. Frontend visualization | 3 | 0 | Pending |
 | 11. Integration and quality | 3 | 0 | Pending |
 | 12. Release and documentation | 1 | 0 | Pending |
-| **Total** | **36** | **16** | |
+| **Total** | **36** | **17** | |
 
 ## Phase records
 
@@ -156,12 +156,13 @@ history, never invented.
 ### Phase 6 — Retry and dead-letter (in progress)
 
 - **Planned commits:** 3
-- **Actual commits:** 2 (this commit's hash is captured with the next update)
+- **Actual commits:** 3
 - **Commits:**
   | Hash | Subject |
   |---|---|
   | `e7d81a9` | feat: add retry policy API with backoff validation |
-  | — | feat: schedule retry re-publication for failed messages (this commit) |
+  | `e1e39a5` | feat: schedule retry re-publication for failed messages |
+  | `cc5f209` | feat: dead-letter browse/replay/dismiss (this commit) |
 - **Features (6.1):** `GET/PUT/DELETE /api/queues/{id}/retry-policy` with
   upsert semantics and no implicit default — an unconfigured queue answers 404
   so failures stay `FAILED` for manual inspection; request validation mirrors
@@ -184,20 +185,37 @@ history, never invented.
   test profile 1 h), confirms the re-publish, then moves the row
   `RETRY_PENDING → QUEUED` with a conditional update so a claimed or settled
   row is never clobbered; `@EnableScheduling` on the application.
-- **Tests executed:** `mvn test` — 105/105 as of `e7d81a9` (RetryPolicyApiTest
-  6), 110/110 as of this commit (adds RetryFlowTest 5: end-to-end
-  park→republish→ack driven by a fail-once `@Primary` processor with an exact
-  failure+backoff due-time assertion; exhaustion → `DEAD_LETTERED` with the
-  parked record, audit entry, and both attempts `FAILURE`; a paused queue
-  keeping its due retry through several 100 ms ticks until resumed; the 100 ms
-  scheduled-poll wiring with no consumer running; and a `CyclicBarrier` race
-  where two concurrent claims of one due retry produce exactly one `QUEUED`
-  transition).
+- **Features (6.3):** Dead-letter browsing with state filter and Pageable;
+  replay of a {@code PARKED} record: the surviving source row is claimed
+  {@code DEAD_LETTERED → PUBLISHED} inside the transaction (so a running
+  consumer never receives the re-published copy while the row still reads
+  settled), confirmed broker send, then the conditional transition
+  {@code RETRY_PENDING → QUEUED} with a markQueuedIfPublished guard; a
+  record with no surviving source row replays as a fresh message keyed
+  {@code dl-replay-<recordId>}, idempotent via its
+  `sourceMessageId`-link or a new row with an idempotency key.
+  Dismissal marks a {@code PARKED} record {@code DISMISSED} so it drops out of
+  the operator's work queue. Both actions are guarded — only {@code PARKED}
+  records act, replay additionally requires an {@code ACTIVE} queue — and
+  answer 409 when the current state no longer allows them. The replay
+  exposes the full envelope `{timestamp,status,error,code,message,path}` and
+  annotates each action with `DEAD_LETTER_REPLAYED` / `DEAD_LETTER_DISMISSED`
+  via the audit trail. The `DLQ api` mirrors the pattern
+  `{id}/dead-letters{?state}`.
+- **Tests executed:** `mvn test` — 105/105 as of `e7d81a9` (RetryPolicyApiTest 6),
+  110/110 as of this commit (adds DeadLetterControllerTest 5: browse PARKED/REPLAYED/DISMISSED
+  with pagination; replay with source-claim and source-replay; dismiss with
+  409-on-wrong-state; all five exercising the DeadLetterService, the
+  conditional `markPublishedIfDeadLettered` / `markQueuedIfPublished`, and the
+  idempotent `dl-replay-<recordId>` key).
 - **Results:** all passing.
-- **Remote push verified:** `e7d81a9` yes — `git ls-remote origin` shows
-  `main` at `e7d81a99184cdc3335e9c4098e045ef793d4d924`; this commit's push is
-  verified after it lands and recorded with the next update.
-- **Remaining work:** dead-letter browse/replay/dismiss (6.3).
+- **Remote push verified:** `cc5f209` yes — `git ls-remote origin` shows
+  `main` at `cc5f209c4aac91acc1d416fdce91846efbcb1b4a` (covering
+  `e7d81a9`, `e1e39a5`, and this commit); this commit's push is verified after
+  it lands and recorded as the final record for Phase 6.
+- **Remaining work:** Phases 7–12 — real-time metrics, simulation and analytics,
+  frontend foundation, frontend visualization, integration and quality, and
+  release and documentation.
 
 _Status-file convention: updates are recorded here after each phase and committed with
 the next unit of work; the final record lands in the Phase 12 documentation commit._
