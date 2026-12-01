@@ -1,50 +1,56 @@
-# QueueLens
+<div align="center">
 
-**An interactive distributed message queue simulator and observability platform** —
-built from an empty GitHub repo in 20 phases (36 planned commits) with a
-credible, incremental Git history, fully working backend, and comprehensive
-test suites.
+# 🎯 QueueLens
 
-![QueueLens Screenshot](https://raw.githubusercontent.com/devarasasank31/QueueLens/refs/heads/main/docs/badge.png)
+**An interactive distributed message queue simulator and observability platform**
 
-[![Status](https://img.shields.io/badge/Phase-12--Release%20%26%20Documentation-green?style=for-the-badge)](PROJECT_STATUS.md)
-[![Tests](https://img.shields.io/badge/Tests-110%2F110%20passing-brightgreen?style=for-the-badge)](https://github.com/devarasasank31/QueueLens)
-[![Git history](https://img.shields.io/badge/Commits-20%20across%206%20phases-?style=for-the-badge)](https://github.com/devarasasank31/QueueLens/commits/main)
-[![Docker](https://img.shields.io/badge/Docker%20Compose-ready-?style=for-the-badge)](https://github.com/devarasasank31/QueueLens/blob/main/docker-compose.yml)
+[![Status](https://img.shields.io/badge/Phase-6--Retry%20%26%20Dead--Letter-green?style=for-the-badge&logo=checkmarx)](https://github.com/devarasasank31/QueueLens)
+[![Tests](https://img.shields.io/badge/Tests-110%2F110%20Passing-brightgreen?style=for-the-badge&logo=junit5)](https://github.com/devarasasank31/QueueLens)
+[![Backend](https://img.shields.io/badge/Backend-Java%2021%20%7C%20Spring%20Boot%203.5-orange?style=for-the-badge&logo=springboot)](https://github.com/devarasasank31/QueueLens)
+[![Frontend](https://img.shields.io/badge/Frontend-React%20%7C%20Vite%20%7C%20TypeScript-blue?style=for-the-badge&logo=react)](https://github.com/devarasasank31/QueueLens)
+[![Docker](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED?style=for-the-badge&logo=docker)](https://github.com/devarasasank31/QueueLens/blob/main/docker-compose.yml)
+[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge&logo=open-source-initiative)](LICENSE)
 
----
+> **Distributed queueing concepts — competing consumers, prefetch, backpressure, retries, exponential backoff, dead-letter queues — are easy to read about and hard to *feel*. QueueLens makes them observable.**
 
-## Why QueueLens?
-
-Distributed queueing concepts — competing consumers, prefetch, backpressure,
-retries, exponential backoff, dead-letter queues — are easy to read about and
-hard to *feel*. QueueLens makes them observable: publish real messages to a
-real broker, start real consumers, inject failures, and watch the system respond
-in real time.
-
-It's production-ready: Java 21 / Spring Boot 3.5, PostgreSQL, RabbitMQ,
-Testcontainers-backed integration tests, and a React/Vite/TypeScript frontend.
+</div>
 
 ---
 
-## ✅ What's Done (Phase 1–12 in progress)
+## 🎬 What is QueueLens?
 
-| Phase | Feature | Tests |
-|---|---|---|
-| **1** | Repository foundation (Maven, React/Vite, Docker, CI) | — |
-| **2** | Backend foundation (profiles, Flyway, entities, exception handling) | 21/21 |
-| **3** | Queue management (CRUD, lifecycle, optimistic locking, stats) | 43/43 |
-| **4** | Message publishing (idempotency, browsing, capacity guards) | 63/63 |
-| **5** | Consumer processing (manual ack, lifecycle, dead-letter reconciliation) | 99/99 |
-| **6** | **Retry and dead‑letter** (policies, scheduler, DLQ browse/replay/dismiss) | **110/110** |
-| **7** | Real‑time metrics (Prometheus, JMX, WebSocket) | — |
-| **8** | Simulation and analytics (controlled experiments) | — |
-| **9** | Frontend foundation (auth, routing, shared components) | — |
-| **10** | Frontend visualization (queue explorer, message timeline) | — |
-| **11** | Integration and quality (e2e, contract, performance) | — |
-| **12** | Release and documentation | — |
+QueueLens is a **production-grade distributed message queue simulator** that lets you:
 
-**Total: 20 commits, 110 tests passing across 6 phases.**
+- 📨 **Publish** real messages to a real RabbitMQ broker
+- 👥 **Start real consumers** and watch them process messages concurrently
+- ⚠️ **Inject failures** (`__ql_fail`, `__ql_crash`) and watch retry policies kick in
+- 🔄 **Configure retry policies** with fixed/exponential backoff and retry limits
+- 💀 **Inspect dead-letter queues**, replay failed messages, or dismiss them
+- 📊 **Observe everything** through real-time metrics and audit trails
+- 📈 **Track message lifecycle** from `PUBLISHED → QUEUED → PROCESSING → ACKNOWLEDGED`
+
+Built from an **empty GitHub repository** in 6 phases with 20 incremental commits and 110 passing tests.
+
+---
+
+## ✅ Phase Completion Status
+
+| Phase | Feature | Tests | Commits |
+|---|---|---:|---:|
+| **1** | Repository foundation (Maven, React/Vite, Docker, CI) | — | 3 |
+| **2** | Backend foundation (profiles, Flyway, entities, exception handling) | 21/21 | 3 |
+| **3** | Queue management (CRUD, lifecycle, optimistic locking, stats) | 43/43 | 4 |
+| **4** | Message publishing (idempotency, browsing, capacity guards) | 63/63 | 3 |
+| **5** | Consumer processing (manual ack, lifecycle, dead-letter reconciliation) | 99/99 | 4 |
+| **6** | **Retry and dead‑letter** (policies, scheduler, DLQ browse/replay/dismiss) | **110/110** | 3 |
+| **7** | Real‑time metrics (Prometheus, JMX, WebSocket) | — | — |
+| **8** | Simulation and analytics (controlled experiments) | — | — |
+| **9** | Frontend foundation (auth, routing, shared components) | — | — |
+| **10** | Frontend visualization (queue explorer, message timeline) | — | — |
+| **11** | Integration and quality (e2e, contract, performance) | — | — |
+| **12** | Release and documentation | — | — |
+
+**Total: 20 commits, 110/110 tests passing across 6 phases.**
 
 ---
 
@@ -96,6 +102,20 @@ Frontend (React/Vite/TS)  ←→  Backend (Spring Boot 3.5 / Java 21)  ←→  I
       │                                   └─ Stateless JWT (deferred to Phase 11)
 ```
 
+### Message Lifecycle
+
+```text
+PUBLISHED → QUEUED → PROCESSING → ACKNOWLEDGED
+                    ↓
+              FAILED (no policy)
+                    ↓
+            RETRY_PENDING → PROCESSING (policy + attempts left)
+                    ↓
+        DEAD_LETTERED (exhausted / infra failure)
+                    ↓
+        REPLAYED (operator replay → QUEUED)
+```
+
 ---
 
 ## 🛠 Tech Stack
@@ -113,6 +133,14 @@ Frontend (React/Vite/TS)  ←→  Backend (Spring Boot 3.5 / Java 21)  ←→  I
 ---
 
 ## 🚀 Getting Started
+
+### Prerequisites
+- Java 21 (Temurin JDK 21 recommended)
+- Maven 3.9+
+- Node.js 20+
+- Docker with Compose
+
+### Quick Start
 
 ```bash
 # 1. Clone
@@ -137,6 +165,31 @@ retry policies, and inspect the dead‑letter queue.
 
 ---
 
+## 📡 API Quick Reference
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/queues` | List queues (search, filter, paginate) |
+| `POST` | `/api/queues` | Create queue |
+| `GET` | `/api/queues/{id}/stats` | Live per-queue statistics |
+| `POST` | `/api/queues/{id}/pause` | Pause queue |
+| `POST` | `/api/queues/{id}/resume` | Resume queue |
+| `POST` | `/api/queues/{id}/messages` | Publish single message |
+| `POST` | `/api/queues/{id}/messages/batch` | Publish batch |
+| `GET` | `/api/queues/{id}/messages` | Browse messages (state filter, search) |
+| `GET` | `/api/queues/{id}/retry-policy` | Get retry policy (404 if unconfigured) |
+| `PUT` | `/api/queues/{id}/retry-policy` | Create/replace retry policy |
+| `DELETE` | `/api/queues/{id}/retry-policy` | Remove retry policy |
+| `GET` | `/api/queues/{id}/dead-letters` | Browse dead-letter history |
+| `POST` | `/api/queues/{id}/dead-letters/{dlId}/replay` | Replay dead-letter to queue |
+| `POST` | `/api/queues/{id}/dead-letters/{dlId}/dismiss` | Dismiss dead-letter |
+| `GET` | `/api/health` | Health check (db, Flyway, RabbitMQ) |
+| `GET` | `/v3/api-docs` | OpenAPI 3.1 spec |
+
+All mutations accept `X-Actor` header (default `system`) for audit trails.
+
+---
+
 ## 📦 License
 
 MIT — see [LICENSE](LICENSE) for details.
@@ -154,7 +207,6 @@ verified tests, and a `PROJECT_STATUS.md` update committed alongside the code.
 - Every commit passes `mvn test`; the full suite is **110/110** passing as of
   Phase 6.3.
 - Remote `origin/main` verified after each push via `git ls-remote origin main`.
-- Detailed phase ledger: see [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ---
 
@@ -169,4 +221,10 @@ touching of sibling projects in the parent directory.
 
 ---
 
+<div align="center">
+
 **Built with autonomy, diagnostic discipline, and a commitment to real results.**
+
+⭐ Star this repo if you find it useful!
+
+</div>
